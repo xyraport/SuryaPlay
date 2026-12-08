@@ -362,7 +362,7 @@ public final class ReadinessActivity extends Activity {
         am.getMemoryInfo(m);
         l.add(new Readiness.Check("Memory", Readiness.Status.INFO, String.format(Locale.ROOT, "%.1f GiB as Android reports it (less than the label), %.1f GiB free now%s.",
                 m.totalMem / (double) (1L << 30), m.availMem / (double) (1L << 30), m.lowMemory ? ", which Android counts as low" : ""), null));
-        boolean access = Environment.isExternalStorageManager();
+        boolean access = (android.os.Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager());
         l.add(new Readiness.Check("All files access", access ? Readiness.Status.PASS : Readiness.Status.FAIL,
                 access ? "Granted." : "Not granted: the app cannot read your dump.", "access"));
         try {

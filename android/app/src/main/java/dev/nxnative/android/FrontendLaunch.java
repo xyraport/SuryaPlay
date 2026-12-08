@@ -26,7 +26,7 @@ public final class FrontendLaunch extends Activity {
         super.onCreate(saved);
         if (saved != null) { finish(); return; }   // recreated after it handed the game on
         Intent i = getIntent();
-        if (!Environment.isExternalStorageManager()) {
+        if (!(android.os.Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager())) {
             Toast.makeText(this, "Turn on All files access for " + getString(R.string.app_name) + ", then start the game again.", Toast.LENGTH_LONG).show();
             home(null);
             return;

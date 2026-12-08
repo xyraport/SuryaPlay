@@ -765,7 +765,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
         inputManager.registerInputDeviceListener(this, ui);
         for (int id : inputManager.getInputDeviceIds()) onInputDeviceAdded(id);
-        Native.motionRotation(getDisplay().getRotation());
+        Native.motionRotation((android.os.Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay()).getRotation());
         audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN).build())
@@ -825,7 +825,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (!started) return;
         resumedNow = true;
         Native.lifecycle(3);
-        Native.motionRotation(getDisplay().getRotation());
+        Native.motionRotation((android.os.Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay()).getRotation());
         if (!paused) Native.motionStart();   // paused: the sensors stay off (they would wake the host at their rate for a frozen game); unpause starts them
     }
     private boolean resumedNow;
@@ -840,7 +840,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
-        if (started) Native.motionRotation(getDisplay().getRotation());
+        if (started) Native.motionRotation((android.os.Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay()).getRotation());
     }
 
     @Override public void surfaceCreated(SurfaceHolder h) { Native.setSurface(h.getSurface()); }

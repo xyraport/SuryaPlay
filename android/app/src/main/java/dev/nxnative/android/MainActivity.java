@@ -964,7 +964,7 @@ public final class MainActivity extends Activity {
     }
 
     boolean needAccess() {
-        if (Environment.isExternalStorageManager()) return false;
+        if ((android.os.Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager())) return false;
         new AlertDialog.Builder(this).setTitle("Allow file access").setMessage("The app needs All files access to read your game dump. Allow it, then come back.")
                 .setPositiveButton("Open settings", (d, w) -> openAccessSettings()).setNegativeButton("Cancel", null).show();
         return true;
@@ -1439,7 +1439,7 @@ public final class MainActivity extends Activity {
     }
 
     private void onResumeViews() {
-        if (accessCard != null) accessCard.setVisibility(Environment.isExternalStorageManager() ? View.GONE : View.VISIBLE);
+        if (accessCard != null) accessCard.setVisibility((android.os.Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) ? View.GONE : View.VISIBLE);
         refreshSettings();
     }
 

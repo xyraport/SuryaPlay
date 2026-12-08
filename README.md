@@ -6,7 +6,7 @@ Your own games, running natively on your Android phone.
 
 ![release](https://img.shields.io/badge/release-1.0.0-brightgreen)
 ![license](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
-![platform](https://img.shields.io/badge/platform-Android%2011%2B-green)
+![platform](https://img.shields.io/badge/platform-Android%2010%2B-green)
 
 [![Facebook](https://img.shields.io/badge/FACEBOOK-blue?style=for-the-badge)](https://www.facebook.com/profile.php?id=61596821867735)
 [![Support me on Saweria](https://img.shields.io/badge/SUPPORT%20ME-SAWERIA-orange?style=for-the-badge)](https://saweria.co/komarnadi)
@@ -16,7 +16,9 @@ Your own games, running natively on your Android phone.
 > [!NOTE]
 > SuryaPlay is in active development. The current build is on the
 > [releases page](https://github.com/xyraport/SuryaPlay/releases). It is
-> not affiliated with Nintendo or any game owner.
+> not affiliated with Nintendo or any game owner. Android 10 (API 29)
+> installs are allowed from this build, but have not been tested on a
+> real Android 10 phone yet.
 
 ## Contents
 
@@ -81,7 +83,7 @@ Honest status on the tested device. Anything not listed is untested.
 
 ## What you need
 
-- A 64-bit Android phone, Android 11 (API 30) or newer. 12 GB RAM is
+- A 64-bit Android phone, Android 10 (API 29) or newer. Android 10 support is new and untested on a real Android 10 phone yet; reports welcome. 12 GB RAM is
   recommended for the heavier titles.
 - A dump of a game you own, prepared into a pack on a PC, or a dump
   folder / `.nup` file to add directly.
