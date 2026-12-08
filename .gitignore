@@ -1,0 +1,42 @@
+# Build outputs (Xcode derived data, produced by the scripts under dm/ios)
+.iosdd/
+.iosdd_mac/
+.iosdd_*/
+.DS_Store
+__pycache__/
+# Made from each shader build's Mac outputs, not committed
+dm/games/*/c1_full.tsv
+dm/games/*/cb_extent.tsv
+# coverage.py data and its JSON report
+.coverage
+.coverage.*
+/coverage.json
+
+# SuryaPlay release hygiene: never commit game material or secrets
+*.nsp
+*.nup
+*.xci
+*.nca
+*.tik
+prod.keys
+title.keys
+*.keystore
+*.jks
+*.p12
+*.pem
+local.properties
+.env
+*.log
+stage/
+android-pack/
+*-work/
+main.patched.bin
+main.android.key
+dmsh_vk.lib
+shaders/
+.gradle/
+build/
+android/app/build/
+*.bak
+*.bak[0-9]*
+**/build/

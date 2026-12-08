@@ -1,0 +1,6 @@
+#!/bin/sh
+# Linux launcher for dmsh_xlate (replaces the Mac Mach-O apphost binary
+# shipped in dmsh_xlate_bin, which cannot run on Linux/WSL: Exec format
+# error). Runs the .NET assembly with the installed .NET 10 runtime.
+# Keep the original Mac binary as dmsh_xlate.mac before replacing it.
+exec dotnet "$(dirname "$0")/dmsh_xlate.dll" "$@"
