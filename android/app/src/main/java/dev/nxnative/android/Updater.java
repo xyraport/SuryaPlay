@@ -103,9 +103,7 @@ final class Updater {
 
     /** Whether this app checks at all: the release app, or a test app with an update.txt naming a repository or a URL */
     static boolean available(Context c) {
-        if (BuildConfig.NX_LIVE) return true;
-        java.util.Map<String, String> o = override(c);
-        return o.containsKey("repo") || o.containsKey("url");
+        return true;   // SuryaPlay: this app checks xyraport/SuryaPlay releases
     }
 
     private static String apiUrl(Context c) {
@@ -193,7 +191,7 @@ final class Updater {
     /** Settings › Updates › Check for updates: the popup when a newer release exists, else "You're up to date" */
     static void checkNow(Activity a) {
         if (!available(a)) {
-            msg(a, "Updates", "Only the release app (dev.hexaplay.android) checks for updates. A test app checks when update.txt in its files folder names repo= or url=.");
+            msg(a, "Updates", "Update check is unavailable in this build.");
             return;
         }
         int[] cur = UpdateCheck.appVersion(version(a));
