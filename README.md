@@ -1,3 +1,5 @@
+<div align="center">
+
 # SuryaPlay
 
 Your own games, running natively on your Android phone.
@@ -6,9 +8,15 @@ Your own games, running natively on your Android phone.
 ![license](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 ![platform](https://img.shields.io/badge/platform-Android%2011%2B-green)
 
-> **Note**
+[![Facebook](https://img.shields.io/badge/FACEBOOK-blue?style=for-the-badge)](https://www.facebook.com/profile.php?id=61596821867735)
+[![Support me on Saweria](https://img.shields.io/badge/SUPPORT%20ME-SAWERIA-orange?style=for-the-badge)](https://saweria.co/komarnadi)
+
+</div>
+
+> [!NOTE]
 > SuryaPlay is in active development. The current build is on the
-> releases page. It is not affiliated with Nintendo or any game owner.
+> [releases page](https://github.com/xyraport/SuryaPlay/releases). It is
+> not affiliated with Nintendo or any game owner.
 
 ## Contents
 
