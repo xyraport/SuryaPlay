@@ -36,10 +36,10 @@ shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
 shader_note	MotoGPâ„¢20 shaders (provisional profile)
 present_interval	display
 fps_target	30
-ue_screen_percentage	50
-ue_shadow_quality	0
-ue_aa_quality	1
-ue_ao_levels	0
+ue_screen_percentage	0
+ue_shadow_quality	-1
+ue_aa_quality	-1
+ue_ao_levels	-1
 tex_flush_upload	off
 tex_dirty_upload	off
 tex_dispatch_refresh	off
