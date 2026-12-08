@@ -5,6 +5,7 @@
 #endif
 #include "../dm.h"
 #include <dirent.h>
+#include <dlfcn.h>
 #include <ftw.h>
 #include <fcntl.h>
 #include <linux/futex.h>
@@ -308,20 +309,49 @@ plat_qos_t plat_qos_of(pthread_t t) {
 void *plat_qos_override_start(pthread_t t, plat_qos_t q) { (void)t; (void)q; return NULL; }   // no priority lending between threads of an app
 void plat_qos_override_end(void *ov) { (void)ov; }
 
+// sem_clockwait/pthread_cond_clockwait are API 30+; resolve them at runtime so
+// Android 11+ keeps monotonic deadlines, and fall back to a realtime deadline
+// (remaining monotonic time added to CLOCK_REALTIME) on Android 10.
+typedef int (*plat_sem_clockwait_fn)(sem_t *, clockid_t, const struct timespec *);
+typedef int (*plat_cond_clockwait_fn)(pthread_cond_t *, pthread_mutex_t *, clockid_t, const struct timespec *);
+static void *plat_clockwait_sym(const char *name, _Atomic(void *) *cache) {
+    void *p = atomic_load(cache);
+    if (!p) { p = dlsym(RTLD_DEFAULT, name); atomic_store(cache, p ? p : (void *)1); }
+    return p == (void *)1 ? NULL : p;
+}
+static struct timespec plat_realtime_deadline(uint64_t dl) {
+    uint64_t now = plat_clock_ns(CLOCK_MONOTONIC);
+    uint64_t rt = plat_clock_ns(CLOCK_REALTIME) + (dl > now ? dl - now : 0);
+    return (struct timespec){(time_t)(rt / 1000000000ull), (long)(rt % 1000000000ull)};
+}
+static int plat_sem_clockwait_compat(sem_t *s, uint64_t dl, const struct timespec *ts) {
+    static _Atomic(void *) cache;
+    plat_sem_clockwait_fn fn = (plat_sem_clockwait_fn)plat_clockwait_sym("sem_clockwait", &cache);
+    if (fn) return fn(s, CLOCK_MONOTONIC, ts);
+    struct timespec rt = plat_realtime_deadline(dl);
+    return sem_timedwait(s, &rt);
+}
+static int plat_cond_clockwait_compat(pthread_cond_t *cv, pthread_mutex_t *mu, uint64_t dl, const struct timespec *ts) {
+    static _Atomic(void *) cache;
+    plat_cond_clockwait_fn fn = (plat_cond_clockwait_fn)plat_clockwait_sym("pthread_cond_clockwait", &cache);
+    if (fn) return fn(cv, mu, CLOCK_MONOTONIC, ts);
+    struct timespec rt = plat_realtime_deadline(dl);
+    return pthread_cond_timedwait(cv, mu, &rt);
+}
 struct plat_sem { sem_t s; };
 plat_sem_t *plat_sem_create(long value) { plat_sem_t *s = malloc(sizeof *s); if (s && sem_init(&s->s, 0, (unsigned)value)) { free(s); s = NULL; } return s; }
 void plat_sem_signal(plat_sem_t *s) { sem_post(&s->s); }
 int plat_sem_wait_ns(plat_sem_t *s, int64_t ns) {
     if (ns < 0) { while (sem_wait(&s->s)) if (errno != EINTR) return -1; return 0; }
     uint64_t dl = plat_clock_ns(CLOCK_MONOTONIC) + (uint64_t)ns; struct timespec ts = {(time_t)(dl / 1000000000ull), (long)(dl % 1000000000ull)};
-    while (sem_clockwait(&s->s, CLOCK_MONOTONIC, &ts)) if (errno != EINTR) return -1;
+    while (plat_sem_clockwait_compat(&s->s, dl, &ts)) if (errno != EINTR) return -1;
     return 0;
 }
 void plat_sem_destroy(plat_sem_t *s) { if (s) { sem_destroy(&s->s); free(s); } }
 int plat_cond_timedwait_rel(pthread_cond_t *cv, pthread_mutex_t *mu, const struct timespec *rel) {
     uint64_t dl = plat_clock_ns(CLOCK_MONOTONIC) + (uint64_t)rel->tv_sec * 1000000000ull + (uint64_t)rel->tv_nsec;
     struct timespec ts = {(time_t)(dl / 1000000000ull), (long)(dl % 1000000000ull)};
-    return pthread_cond_clockwait(cv, mu, CLOCK_MONOTONIC, &ts);
+    return plat_cond_clockwait_compat(cv, mu, dl, &ts);
 }
 
 typedef struct qjob { void (*fn)(void *); void *ctx; struct qjob *next; } qjob;
