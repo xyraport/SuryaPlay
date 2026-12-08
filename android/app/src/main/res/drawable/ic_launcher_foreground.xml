@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SuryaPlay: the Surya logo. The adaptive icon (mipmap-anydpi-v26/ic_launcher.xml) and the legacy icon point here. The PNG is the logo at 80% so the gold border stays inside the safe circle. Replaces the old banana layer-list. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@mipmap/ic_launcher_foreground"
+    android:gravity="center" />

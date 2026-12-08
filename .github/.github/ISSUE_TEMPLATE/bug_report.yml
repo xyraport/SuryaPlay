@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a SuryaPlay bug. Never attach game files, dumps, keys, or firmware.
+title: "[bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not upload or link game files, dumps, updates/DLC, keys, firmware,
+        prepared packs, or shader libraries. Remove personal paths from logs.
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Phone model, SoC/GPU, Android version
+    validations:
+      required: true
+  - type: input
+    id: driver
+    attributes:
+      label: GPU driver
+      description: System driver or Turnip version
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game title ID
+      description: 16 hex digits, and game version if known
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Steps, expected result, actual result
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log excerpt
+      description: Relevant lines only, personal paths removed

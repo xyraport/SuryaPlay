@@ -1,0 +1,56 @@
+diff --git a/dm/gfx/tools/vk_android_build.py b/dm/gfx/tools/vk_android_build.py
+index dd5a7b7..bdc8702 100644
+--- a/dm/gfx/tools/vk_android_build.py
++++ b/dm/gfx/tools/vk_android_build.py
+@@ -572,6 +572,7 @@ def finish(key, w, job, c1):
+     added = spv.formatless_storage_caps(m)
+     n_precise = spv.precise_minmax(m)
+     hmma = stage == 'cs' and spv.hmma_lds(m)   # the HMMA helper's calls lowered at their sites, gathers shared (vk_android_spv.py hmma_lds)
++    n_buftex = spv.sampled_buffer_to_texel(m)   # a sampled buffer texture is a texel buffer the shader fetches with a 1D index: the translator declares it combined, but Vulkan has no combined descriptor for a buffer (vka_tex.c img_create_ returns NULL → the binding reads 0)
+     binds = [classify(stage, r, res, m) for r in m.resources()]
+     storage_slots(stage, binds, res)
+     try: place(stage, binds, m)
+diff --git a/dm/gfx/tools/vk_android_spv.py b/dm/gfx/tools/vk_android_spv.py
+index df8147c..4f7c492 100644
+--- a/dm/gfx/tools/vk_android_spv.py
++++ b/dm/gfx/tools/vk_android_spv.py
+@@ -11,6 +11,7 @@ OP_TYPE_ARRAY, OP_TYPE_RUNTIME_ARRAY, OP_TYPE_STRUCT, OP_TYPE_POINTER = 28, 29,
+ OP_CONSTANT, OP_CONSTANT_COMPOSITE, OP_FUNCTION, OP_FUNCTION_END, OP_VARIABLE, OP_LOAD, OP_STORE = 43, 44, 54, 56, 59, 61, 62
+ OP_ACCESS_CHAIN, OP_IN_BOUNDS_ACCESS_CHAIN, OP_DECORATE, OP_MEMBER_DECORATE = 65, 66, 71, 72
+ OP_COMPOSITE_EXTRACT, OP_COMPOSITE_INSERT, OP_COPY_OBJECT, OP_BITCAST, OP_FADD, OP_FMUL = 81, 82, 83, 124, 129, 133
++OP_IMAGE = 100   # OpImage: the image of a sampled image
+ OP_EMIT_VERTEX, OP_EMIT_STREAM_VERTEX, OP_LABEL, OP_RETURN, OP_RETURN_VALUE, OP_IMAGE_TEXEL_POINTER = 218, 220, 248, 253, 254, 60
+ OP_SPEC_CONSTANT_FALSE, OP_SELECT, OP_IMAGE_READ, OP_IMAGE_WRITE = 49, 169, 98, 99
+ # decorations, storage classes, builtins
+@@ -428,6 +429,31 @@ def const_int(m, ident):
+     return c[1][0] if c and m.int_type(c[0]) else None
+ 
+ 
++def sampled_buffer_to_texel(m):
++    """A sampled buffer texture is a texel buffer the shader fetches with a 1D index (OpImageFetch): the translator declares it a combined image sampler (the texture
++    instruction is a sample), but Vulkan has no combined-image-sampler descriptor for a buffer — the host cannot make an image view of one (vka_tex.c img_create_ returns
++    NULL) and the binding reads 0. Rewrite it to a plain uniform texel buffer: repoint the variable's pointer at the image type, fix the loads' result type, and turn the
++    OpImage extractions into copies (the operand is already the image). The OpImageFetch instructions need no change: they already take a scalar index. → variables rewritten"""
++    buf = {t for t, x in m.types.items() if (x[0] & 0xffff) == OP_TYPE_IMAGE and len(x) >= 8 and x[3] == DIM_BUFFER and x[7] == 1}
++    if not buf: return 0
++    samp = {t: x[2] for t, x in m.types.items() if (x[0] & 0xffff) == OP_TYPE_SAMPLED_IMAGE and len(x) >= 3 and x[2] in buf}
++    if not samp: return 0
++    ptrs = {}
++    for t, x in m.types.items():
++        if (x[0] & 0xffff) == OP_TYPE_POINTER and len(x) >= 4 and x[3] in samp:
++            ptrs[t] = (x[3], samp[x[3]]); x[3] = samp[x[3]]
++    if not ptrs: return 0
++    vs = {v: ptrs[p] for v, (p, _sc) in m.vars.items() if p in ptrs}
++    for x in m.ins:
++        op = x[0] & 0xffff
++        if op == OP_LOAD and len(x) >= 4 and x[3] in vs and x[1] == vs[x[3]][0]:
++            x[1] = vs[x[3]][1]
++        elif op == OP_IMAGE and len(x) >= 4 and x[1] in buf:
++            x[0] = (x[0] & 0xffff0000) | OP_COPY_OBJECT
++    m.index()
++    return len(vs)
++
++
+ def block_rows(m, vid):
+     """The 16-byte rows of a uniform block declared as vec4[n] (the translator's constant buffers) that the shader reads: (sorted byte offsets of rows read at
+     constant indices, whether any index is computed), from the access chains on the variable"""
