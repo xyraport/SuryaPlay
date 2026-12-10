@@ -484,10 +484,10 @@ public final class MainActivity extends Activity {
     private void showFaq() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        faq(box, "Tentang rilis ini", "SuryaPlay untuk MotoGP 19 dan MotoGP 20. Berikut cara menambahkan game, perbaikan yang sudah masuk, dan masalah yang masih ada pada rilis ini.");
+        faq(box, "Tentang rilis ini", "SuryaPlay untuk MotoGP 19, 20, dan 24. Berikut cara menambahkan game, perbaikan yang sudah masuk, dan masalah yang masih ada pada rilis ini.");
         faq(box, "Bagaimana cara menambahkan game?", "Gunakan Add game, lalu pilih folder dump (yang berisi base/, dan updates/ bila ada) atau file .nup game Anda. Jalur rilis yang dianjurkan adalah Import pack: pack yang sudah dibangun di PC diimpor ke HP. Prepare langsung di HP belum dianjurkan karena belum berjalan andal.");
         faq(box, "Sudah diperbaiki", "\u2022 MotoGP 19: livery mode Career sudah diperbaiki \u2014 setelan pembalap dan motor tampil berwarna.\n\u2022 Aspal lintasan tampil terang dan normal saat balapan.\n\u2022 Efek pelangi pada livery mode Career sudah tidak muncul.\n\u2022 Batas 30 fps sudah dibuka.\n\u2022 Profil grafis ringan tersedia (resolusi, bayangan, dan anti-aliasing dapat diatur).");
-        faq(box, "Masalah yang masih ada (MotoGP 20)", "\u2022 Setelan pembalap (suit) masih tampil hitam pada mode Career.\n\u2022 Muka pembalap tampak putih pucat pada scene pre-race; saat balapan tampil normal.\n\u2022 Performa masih berat \u2014 fps berkisar 20\u201327 saat balapan, dapat turun hingga 7 di scene pit, dan dapat drop parah saat pembalap jatuh.\n\u2022 Mode fullscreen 1600x720 belum tersedia \u2014 tampilan tetap 1280x720.\n\u2022 Nama game dapat tampil dengan karakter yang rusak.");
+        faq(box, "Masalah yang masih ada (MotoGP 20 dan 24)", "\u2022 Setelan pembalap (suit) masih tampil hitam pada mode Career.\n\u2022 Muka pembalap tampak putih pucat pada scene pre-race; saat balapan tampil normal.\n\u2022 Performa masih berat \u2014 fps berkisar 20\u201327 saat balapan, dapat turun hingga 7 di scene pit, dan dapat drop parah saat pembalap jatuh.\n\u2022 Mode fullscreen 1600x720 belum tersedia \u2014 tampilan tetap 1280x720.\n\u2022 Nama game dapat tampil dengan karakter yang rusak. MotoGP 24: custom suit Career noise, sebagian livery mod abu-abu.");
         faq(box, "Di mana save saya?", "Settings \u203a Perangkat \u203a Folders menunjukkan folder save. Menu \u22ef pada kartu game dapat membackup dan memulihkan save.");
         faq(box, "Terjadi error, apa yang harus dilakukan?", "Buka Settings \u203a Bantuan \u203a Share log untuk mengirim log terbaru, atau menu \u22ef pada kartu game \u203a Share log untuk log game tersebut.");
         Ui.sheet(this, "FAQ", box).setPositiveButton("Done", null).show();
@@ -1541,3 +1541,4 @@ public final class MainActivity extends Activity {
         gpuRow.value(d == null ? "Perangkat" : d.label());
     }
 }
+
