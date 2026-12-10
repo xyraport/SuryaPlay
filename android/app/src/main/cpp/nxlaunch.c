@@ -49,6 +49,8 @@ int nxhost_main(int argc, char **argv);
 #pragma weak nxhost_fps_cap_set
 #pragma weak nxhost_fps_cap_status
 
+#pragma weak nxhost_text_input_callback
+
 // ---- Log: the host's stdout and stderr go straight into the log file (nothing is lost when the process dies), and a thread copies new lines to logcat ----
 // At the end of the file the thread sleeps until the file is written (inotify IN_MODIFY), not on a 20 ms timer: the timer woke it 50 times a second for the whole game,
 // though the host writes a few lines a second once a level runs (power: every wakeup of an idle core costs). Without inotify it falls back to the timer
@@ -133,6 +135,32 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_start(JNIEnv *env, jclas
     if (r) { fprintf(stderr, "[nxlaunch] cannot start the host thread: %s\n", strerror(r)); return -3; }
     pthread_detach(t);
     return 0;
+}
+static int text_callback(void *ctx, const char *title, const char *initial, int max_chars, char *out, int out_cap);
+static JavaVM *g_text_vm; static jobject g_text_listener; static jmethodID g_text_method;
+static int text_direct(void *ctx, const char *title, const char *initial, int max_chars, char *out, int out_cap) {
+    (void)ctx; if (!g_text_vm || !g_text_listener) return -1;
+    JNIEnv *env = NULL;
+    if ((*g_text_vm)->GetEnv(g_text_vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK && (*g_text_vm)->AttachCurrentThread(g_text_vm, &env, NULL) != JNI_OK) return -1;
+    jstring jt = (*env)->NewStringUTF(env, title ? title : ""), ji = (*env)->NewStringUTF(env, initial ? initial : "");
+    jstring r = (*env)->CallObjectMethod(env, g_text_listener, g_text_method, jt, ji, (jint)max_chars);
+    (*env)->DeleteLocalRef(env, jt); (*env)->DeleteLocalRef(env, ji);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); return -1; }
+    if (!r) return 0;
+    const char *u = (*env)->GetStringUTFChars(env, r, NULL);
+    snprintf(out, (size_t)out_cap, "%s", u ? u : "");
+    if (u) (*env)->ReleaseStringUTFChars(env, r, u);
+    (*env)->DeleteLocalRef(env, r);
+    return 1;
+}
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_setTextListener(JNIEnv *env, jclass cls, jobject listener) {
+    (void)cls; if (!listener || !nxhost_text_input_callback) return;
+    (*env)->GetJavaVM(env, &g_text_vm);
+    jclass k = (*env)->GetObjectClass(env, listener);
+    g_text_method = (*env)->GetMethodID(env, k, "onTextInput", "(Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;");
+    if (!g_text_method) { (*env)->ExceptionClear(env); return; }
+    g_text_listener = (*env)->NewGlobalRef(env, listener);
+    nxhost_text_input_callback(text_callback, NULL);
 }
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_note(JNIEnv *env, jclass cls, jstring line) {   // a launcher line into the same log
     (void)cls; char *s = jstr(env, line); fprintf(stderr, "[nxlaunch] %s\n", s); free(s);
@@ -261,4 +289,12 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_selftest(JNIEnv *env, jc
     fprintf(stderr, "[nxlaunch] graphics selftest returned %d: %s\n", r, r ? "FAIL" : "PASS");
     if (w) ANativeWindow_release(w);   // the replay holds its own reference
     return r;
+}
+
+struct text_job { const char *title; const char *initial; int max_chars; char *out; int out_cap; int result; };
+static void *text_worker(void *arg) { struct text_job *j = arg; j->result = text_direct(NULL, j->title, j->initial, j->max_chars, j->out, j->out_cap); return NULL; }
+static int text_callback(void *ctx, const char *title, const char *initial, int max_chars, char *out, int out_cap) {
+    (void)ctx; struct text_job j = { title, initial, max_chars, out, out_cap, -1 };
+    pthread_t th; if (pthread_create(&th, NULL, text_worker, &j)) return -1;
+    pthread_join(th, NULL); return j.result;
 }

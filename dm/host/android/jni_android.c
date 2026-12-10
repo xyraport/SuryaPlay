@@ -136,3 +136,31 @@ __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *reserve
     LOG("JNI: %d of %zu natives bound on %s", bound, sizeof k_methods / sizeof *k_methods, NXHOST_JNI_CLASS);
     return JNI_VERSION_1_6;
 }
+
+// Text input: listener.onTextInput(title, initial, maxChars) returns the text, or null on cancel. Called on the guest thread.
+static jobject g_text_listener; static jmethodID g_on_text;
+__attribute__((visibility("default"))) void nxhost_set_text_listener(JNIEnv *env, jobject l) {
+    if (!l) return;
+    (*env)->GetJavaVM(env, &g_vm); LOG("text input: listener set");
+    jclass k = (*env)->GetObjectClass(env, l);
+    jmethodID m = (*env)->GetMethodID(env, k, "onTextInput", "(Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;");
+    if (!m) { (*env)->ExceptionClear(env); LOG("[RED] text input: the listener has no onTextInput"); return; }
+    g_on_text = m;
+    jobject old = g_text_listener; g_text_listener = (*env)->NewGlobalRef(env, l);
+    if (old) (*env)->DeleteGlobalRef(env, old);
+}
+static int android_text_input_old(const char *title, const char *initial, int max_chars, char *out, int out_cap) {
+    jobject l = g_text_listener; LOG("text input: call listener=%p vm=%p", (void *)l, (void *)g_vm); if (!l || !g_vm) return -1;
+    JNIEnv *env = NULL;
+    if ((*g_vm)->GetEnv(g_vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK && (*g_vm)->AttachCurrentThread(g_vm, &env, NULL) != JNI_OK) return -1;
+    jstring jt = (*env)->NewStringUTF(env, title ? title : ""), ji = (*env)->NewStringUTF(env, initial ? initial : "");
+    jstring r = (*env)->CallObjectMethod(env, l, g_on_text, jt, ji, (jint)max_chars);
+    (*env)->DeleteLocalRef(env, jt); (*env)->DeleteLocalRef(env, ji);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); return -1; }
+    if (!r) return 0;
+    const char *u = (*env)->GetStringUTFChars(env, r, NULL);
+    snprintf(out, (size_t)out_cap, "%s", u ? u : "");
+    if (u) (*env)->ReleaseStringUTFChars(env, r, u);
+    (*env)->DeleteLocalRef(env, r);
+    return 1;
+}

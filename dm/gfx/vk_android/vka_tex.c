@@ -484,7 +484,7 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     if (ff & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) u |= VK_IMAGE_USAGE_SAMPLED_BIT;
     if ((ff & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) && !compressed(f)) u |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (ff & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) u |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-    if ((ff & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) && (d->flags & NVN_TEXTURE_FLAGS_IMAGE) && !f->srgb) u |= VK_IMAGE_USAGE_STORAGE_BIT;
+    if ((ff & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) && (d->flags & NVN_TEXTURE_FLAGS_IMAGE)) u |= VK_IMAGE_USAGE_STORAGE_BIT;   // sRGB NVN formats are stored as UNORM: a storage view of the UNORM image is valid
     // Views in another format: only an 8-bit / BC / ASTC UNORM image as its sRGB twin (NVN sRGB formats are stored as UNORM, and UNORM textures have sRGB views; the
     // only reinterpretation DKB's level makes). A two-entry format list instead of a bare MUTABLE_FORMAT keeps Adreno's UBWC compression on the image; every other image
     // takes views of its own format only
@@ -1522,6 +1522,18 @@ void mtl_tex_release(tex_t *t) {
 // Linear textures the GPU wrote in this submission. Metal makes a linear texture on the pool buffer, so what the GPU renders there is in guest memory for the CPU to read
 // (agl reads small linear render targets back on the CPU, such as a 1x1 R16F one in Donkey Kong Bananza's level); here the image is copied back into the storage
 static vka_img **g_wb; static int g_nwb, g_wbcap;
+// A block-compressed texture and an uncompressed one over the same storage, one texel of the second per
+// block of the first (UE4's compositing graph writes packed blocks through the uncompressed view and then
+// samples the compressed texture, with no copy between them: MotoGP 20's Career livery). The host keeps
+// two images, so a GPU write to the uncompressed one is queued and copied into the compressed alias when
+// the submission ends (vka_tex_writeback), a direct image copy with its extent in source texels.
+static vka_img **g_bca; static int g_nbca, g_bcacap;
+static int bc_alias(const vka_img *src, const vka_img *dst) {
+    if (!src || !dst || src == dst || !src->mem || src->mem != dst->mem) return 0;
+    if (compressed(&src->f) || !compressed(&dst->f) || !src->f.bpb || src->f.bpb != dst->f.bpb) return 0;
+    if (src->levels != dst->levels || src->layers != dst->layers || src->depth > 1 || dst->depth > 1) return 0;
+    return src->w == (dst->w + dst->f.bw - 1) / dst->f.bw && src->h == (dst->h + dst->f.bh - 1) / dst->f.bh;
+}
 void vka_img_written_at(vka_img *im, const char *file, int line) {
     if (!im) return;
     pthread_mutex_lock(&g_tmu);
@@ -1532,6 +1544,15 @@ void vka_img_written_at(vka_img *im, const char *file, int line) {
         VLOG("large image serial %llu %ux%u layers %u format %#x (%.1f MiB): first GPU write at frame %llu (%s:%d), sampled by %u draws before, %u other textures over its storage", (unsigned long long)im->serial,
              im->w, im->h, im->layers, im->d.format, im->m.size / 1048576.0, (unsigned long long)vka_frame(), file, line, im->nsamp, im->novl); }
     im->gpu_owned = 1;
+    if (!compressed(&im->f) && im->mem && im->samples == 1 && im->inited && !img_pool_dead(im)) {
+        int queued = 0, alias = 0;
+        for (int i = 0; i < g_nbca; i++) if (g_bca[i] == im) queued = 1;
+        alias = 1;   // the compressed alias may be created after this write; writeback rechecks
+        if (alias && !queued) {
+            if (g_nbca == g_bcacap) { g_bcacap = g_bcacap ? 2 * g_bcacap : 32; g_bca = realloc(g_bca, (size_t)g_bcacap * sizeof *g_bca); }
+            im->refs++; g_bca[g_nbca++] = im;
+        }
+    }
     if ((im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) && im->mem && !im->wb_pending && im->samples == 1 && im->f.kind < 3 && im->f.bw == 1) {
         if (g_nwb == g_wbcap) { g_wbcap = g_wbcap ? 2 * g_wbcap : 32; g_wb = realloc(g_wb, (size_t)g_wbcap * sizeof *g_wb); }
         im->wb_pending = 1; im->refs++; g_wb[g_nwb++] = im;
@@ -1554,6 +1575,32 @@ void vka_tex_writeback(VkCommandBuffer cb) {
         unref_locked(im);
     }
     g_nwb = 0;
+    for (int i = 0; i < g_nbca; i++) {
+        vka_img *src = g_bca[i];
+        if (src->inited && !img_pool_dead(src) && src->mem)
+            for (int j = 0; j < g_nlive; j++) {
+                vka_img *dst = g_live[j];
+                if (!dst->inited || img_pool_dead(dst) || !bc_alias(src, dst)) continue;
+                VkImageCopy reg[16]; uint32_t nreg = 0;
+                for (uint32_t l = 0; l < src->levels && nreg < 16; l++) {
+                    uint32_t sw = src->w >> l ? src->w >> l : 1, sh = src->h >> l ? src->h >> l : 1;
+                    uint32_t dw = dst->w >> l ? dst->w >> l : 1, dh = dst->h >> l ? dst->h >> l : 1;
+                    if (sw != (dw + dst->f.bw - 1) / dst->f.bw || sh != (dh + dst->f.bh - 1) / dst->f.bh) break;
+                    reg[nreg++] = (VkImageCopy){{src->aspect, l, 0, src->layers}, {0, 0, 0}, {dst->aspect, l, 0, dst->layers}, {0, 0, 0}, {sw, sh, 1}};
+                }
+                if (!nreg) continue;
+                if (!any) { vka_barrier(cb); any = 1; }
+                vk.vkCmdCopyImage(cb, src->img, VK_IMAGE_LAYOUT_GENERAL, dst->img, VK_IMAGE_LAYOUT_GENERAL, nreg, reg);
+                dst->gpu_owned = 1;
+                static _Atomic int n;
+                if (atomic_fetch_add(&n, 1) < 8)
+                    VLOG("bc alias copy: serial %llu %ux%u format %#x -> serial %llu %ux%u format %#x (%u level(s))",
+                         (unsigned long long)src->serial, src->w, src->h, src->d.format,
+                         (unsigned long long)dst->serial, dst->w, dst->h, dst->d.format, nreg);
+            }
+    }
+    for (int i = 0; i < g_nbca; i++) unref_locked(g_bca[i]); g_nbca = 0; // bc sync drain
+    if (any) vka_barrier(cb);
     pthread_mutex_unlock(&g_tmu);
 }
 int mtl_tex_gpu_owned(uint64_t serial) {   // hle_nvn.c nvn_ft_poll: the GPU has written the image (render target, copy or clear destination)
@@ -1728,7 +1775,7 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
 }
 
 // DM_VK_IMG_UPGRADE=0: no image intent from a binding: made and kept without storage use, the binding reads as unbound (as before); live
-static int storage_able(const vka_img *im) { return !im->no_storage && !im->rs && VKA_ENV("DM_VK_IMG_UPGRADE", 1) && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT && !im->f.srgb && (feats(im->f.vk) & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT); }
+static int storage_able(const vka_img *im) { return !im->no_storage && !im->rs && VKA_ENV("DM_VK_IMG_UPGRADE", 1) && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT && (feats(im->f.vk) & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT); }
 // A texture made without NVN's IMAGE flag and then bound to a shader image slot (nvn_mtl.m image_prepare: the binding is the image intent; some engines register a texture with
 // RegisterTexture and use its handle in an image slot). Its image was made without storage use (img_create), so the shader's writes went nowhere and what read the texture
 // afterwards saw what was there before: DKB's opening area drew purple (a compute pass writing a 1536x864 R11G11B10 target). The image is remade with storage use, its content

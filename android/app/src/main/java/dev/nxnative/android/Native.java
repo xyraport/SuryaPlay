@@ -33,6 +33,7 @@ final class Native {
 
     /** A launcher line in the host's log. */
     static native void note(String line);
+    static native void setTextListener(Object listener);
 
     /** The game screen's surface for the host (nxhost_set_window), null when it goes. */
     static native void setSurface(Surface surface);

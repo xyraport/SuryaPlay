@@ -46,6 +46,9 @@ NXHOST_API void nxhost_motion_rotation(int rotation);   // Display.getRotation()
 typedef void (*nxhost_rumble_fn)(void *ctx, int player, float intensity, float sharpness);
 NXHOST_API void nxhost_rumble_callback(nxhost_rumble_fn fn, void *ctx);
 NXHOST_API void nxhost_rumble_route(int player, bool available);
+typedef int (*nxhost_text_input_fn)(void *ctx, const char *title, const char *initial, int max_chars, char *out, int out_cap);
+NXHOST_API void nxhost_text_input_callback(nxhost_text_input_fn fn, void *ctx);
+int android_text_input(const char *title, const char *initial, int max_chars, char *out, int out_cap);
 
 // ---- Lifecycle ----
 // event: 0 onPause, 1 onStop, 2 onStart (after onStop), 3 onResume, 4 pause, 5 continue. The app is suspended while it is stopped (1 until 2) or paused (4 until 5):

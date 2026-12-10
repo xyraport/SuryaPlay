@@ -124,6 +124,7 @@ final class Pack {
             return "The pack's shader library was built from other shader tables (inputs " + st.get("inputs") + ") than this app's (" + inputs
                     + "): its shaders need making again.";
         }
+        if (playableLibrary(dir, titleId) != null || legacyLibrary(dir, titleId) != null) return null;   // another version the host plays (vka_shader.c fallback): no Prepare needed
         List<String> have = libraryVersions(dir);
         String need = BuildConfig.NX_DMSH_VK_CHAIN;
         if (have.isEmpty()) return "The pack folder " + dir + " has no shader library: this app needs shaders/v-" + need + "/dmsh_vk.lib in it.";

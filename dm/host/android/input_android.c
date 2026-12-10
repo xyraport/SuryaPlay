@@ -342,3 +342,10 @@ int nxhost_fps_cap_status(char *buf, int n) {
     if (buf && n > 0) snprintf(buf, (size_t)n, "%d %d %d", cap, rates, loaded ? nvn_game_fps() : 0);
     return cap;
 }
+
+static nxhost_text_input_fn g_text_fn; static void *g_text_ctx;
+void nxhost_text_input_callback(nxhost_text_input_fn fn, void *ctx) { g_text_fn = fn; g_text_ctx = ctx; }
+int android_text_input(const char *title, const char *initial, int max_chars, char *out, int out_cap) {
+    if (!g_text_fn) return -1;
+    return g_text_fn(g_text_ctx, title, initial, max_chars, out, out_cap);
+}
