@@ -4,8 +4,9 @@
 
 <p align="center">
   <a href="https://github.com/xyraport/SuryaPlay/releases"><img alt="Release" src="https://img.shields.io/badge/release-1.0.2-brightgreen"></a>
-  <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%2010%2B-green">
+  <a href="https://www.facebook.com/profile.php?id=61596821867735"><img alt="Facebook" src="https://img.shields.io/badge/Facebook-Xyraa-1877F2"></a>
+  <a href="https://saweria.co/komarnadi"><img alt="Support me on Saweria" src="https://img.shields.io/badge/Support%20me%20on-Saweria-orange"></a>
 </p>
 
 <p>SuryaPlay is an Android game launcher and native port host. It is a modified fork of Banana Native and nxnative, created to bring supported games to Android with a phone-first interface, per-game settings, and performance-focused graphics options.</p>
@@ -22,7 +23,7 @@
 
 <p>Shaders are translated in advance and supplied through an imported pack. This allows the phone to focus on gameplay instead of compiling shaders during play.</p>
 
-<p>The launcher features a light, phone-first library with cover art, tabbed settings, per-game profiles, a performance overlay with frame-time information, and a customizable virtual gamepad.</p>
+<p>The launcher features a light, phone-first library with cover art, grouped settings, per-game profiles, a performance overlay with frame-time information, and a customizable virtual gamepad.</p>
 
 <h2>Supported Games</h2>
 
@@ -64,7 +65,7 @@
 
 <ul>
 <li>Light, phone-first launcher with a searchable game library</li>
-<li>Tabbed Settings interface with global and per-game options</li>
+<li>Grouped Settings interface with global and per-game options</li>
 <li>Docked mode at 1920 x 1080 and handheld mode at 1280 x 720</li>
 <li>Resolution scale options, available globally and per game</li>
 <li>Per-game graphics profiles and frame-rate limits</li>
