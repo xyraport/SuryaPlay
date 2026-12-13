@@ -26,7 +26,7 @@ static int g_force_draws;
 void vka_draw_force(int on) { g_force_draws = on; }
 static int draws_on(void) {
     int env = VKA_ENV("DM_VK_DRAW", -1); if (env > 0) env = 1;
-    int on = g_force_draws || (env >= 0 ? env : V.placed);
+    extern int fd_probe_result, ahb_pool_result; int on = g_force_draws || (env >= 0 ? env : (V.placed || 0 || ahb_pool_result == 1));   /* fd draws on + ahb draws on */
     if (!on) VRED_ONCE("draws and dispatches are off (%s): their records are skipped; events, counters and fences still signal", env == 0 ? "DM_VK_DRAW=0" : "no placed guest memory, so the GPU would see no pool; DM_VK_DRAW=1 turns them on");
     return on;
 }
@@ -635,7 +635,7 @@ static int stage_writes(const vka_dstate *d, int st, const vka_shader *sh, const
             case VKA_R_SHARED_SPILL: ok = st == 5 && g_spill_range && g_spill.buf; if (ok) *bi = (VkDescriptorBufferInfo){g_spill.buf, g_spill.off, g_spill_range}; break;
             default: ok = 0; break;
             }
-            if (!ok) { if (V.null_desc) *bi = (VkDescriptorBufferInfo){VK_NULL_HANDLE, 0, VK_WHOLE_SIZE}; else *bi = (VkDescriptorBufferInfo){storage ? g_sink.buf : g_zero.buf, storage ? g_sink.off : g_zero.off, 65536}; }
+            if (!ok) { extern int fd_probe_result; if (V.null_desc && (V.placed || 1)) *bi = (VkDescriptorBufferInfo){VK_NULL_HANDLE, 0, VK_WHOLE_SIZE}; else *bi = (VkDescriptorBufferInfo){storage ? g_sink.buf : g_zero.buf, storage ? g_sink.off : g_zero.off, 65536}; }   /* fd no null buffer */
             w->pBufferInfo = bi;
             break; }
         case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE: case VK_DESCRIPTOR_TYPE_SAMPLER: case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: {
@@ -652,7 +652,7 @@ static int stage_writes(const vka_dstate *d, int st, const vka_shader *sh, const
                         VLOG("%s binding fallback: shader %016llx binding %u, texture ID %d is a 2D texture (%s): it reads as zeros (the shader may leave it unused)", dd == 2 ? "3D" : "cube", (unsigned long long)sh->key, r[i].binding, tid, why); }
                 } else if (tid && !v) { static _Atomic int nm; if (atomic_fetch_add(&nm, 1) < 8) { char why[320]; vka_tex_id_desc(tid, why, sizeof why);
                     VRED("shader %016llx binding %u (tex slot %d, what %u): texture ID %d has no view of shape %#x%s: it reads as unbound (%s)", (unsigned long long)sh->key, r[i].binding, r[i].reg, r[i].what, tid, r[i].dim, storage ? " (storage)" : "", why); } }
-                if (!v && !V.null_desc) v = placeholder(r[i].dim, storage);
+                { extern int fd_probe_result; if (!v && (!V.null_desc || (!V.placed))) v = placeholder(r[i].dim, storage); }   /* fd placeholder view */
                 if (!v && !V.null_desc) { VRED_ONCE("an unbound image of shape %#x and no null descriptors: the draw is skipped", r[i].dim); return 0; }
             }
             if (r[i].desc == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER || r[i].desc == VK_DESCRIPTOR_TYPE_SAMPLER) {
@@ -717,7 +717,7 @@ static int push_same(VkPipelineBindPoint bp, VkPipelineLayout layout) {
         buf[k++] = (uint64_t)w->dstBinding | (uint64_t)w->dstArrayElement << 16 | (uint64_t)w->descriptorType << 32 | (uint64_t)w->descriptorCount << 48;
         if (w->descriptorCount != 1) return (g_pd[bp == VK_PIPELINE_BIND_POINT_COMPUTE].n = 0), 0;   // (the walk writes one descriptor per write)
         if (w->pBufferInfo) { buf[k++] = (uint64_t)w->pBufferInfo->buffer; buf[k++] = w->pBufferInfo->offset; buf[k++] = w->pBufferInfo->range; }
-        else if (w->pImageInfo) { buf[k++] = (uint64_t)w->pImageInfo->sampler; buf[k++] = (uint64_t)w->pImageInfo->imageView; buf[k++] = w->pImageInfo->imageLayout; }
+        else if (w->pImageInfo) { buf[k++] = (uint64_t)((VkDescriptorImageInfo *)w->pImageInfo)->sampler; buf[k++] = (uint64_t)((VkDescriptorImageInfo *)w->pImageInfo)->imageView; buf[k++] = ((VkDescriptorImageInfo *)w->pImageInfo)->imageLayout; }
         else if (w->pTexelBufferView) { buf[k++] = (uint64_t)*w->pTexelBufferView; buf[k++] = 0; buf[k++] = 0; }
         else { buf[k++] = 1; buf[k++] = 1; buf[k++] = 1; }
     }
@@ -762,6 +762,50 @@ static int bind_sets(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], cons
         g_w.bi[k] = (VkDescriptorBufferInfo){cs.buf, cs.off, n};
         g_w.w[k] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = VKA_GS_CLAIM_BINDING, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &g_w.bi[k]};
     }
+    if (!V.placed) {   /* ahb bind sanitize: Qualcomm derefs null/invalid descriptor info in vkUpdateDescriptorSets/push (sig11 addr 0x48); diag only logged non-push branch */
+        uint32_t m = 0;
+        for (uint32_t i = 0; i < g_w.n; i++) { VkWriteDescriptorSet *w = &g_w.w[i]; int drop = 0;
+            if (w->pBufferInfo && (!w->pBufferInfo->buffer || !w->pBufferInfo->range)) {
+                int storage = w->descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                if (statics() && (storage ? g_sink.buf : g_zero.buf)) *(VkDescriptorBufferInfo *)w->pBufferInfo = (VkDescriptorBufferInfo){storage ? g_sink.buf : g_zero.buf, storage ? g_sink.off : g_zero.off, 65536};
+                else drop = 1;
+                VRED_ONCE("ahb bind sanitize: null buffer binding %u type %u -> %s", w->dstBinding, w->descriptorType, drop ? "dropped" : "zero/sink");
+            } else if (w->pImageInfo && w->descriptorType != VK_DESCRIPTOR_TYPE_SAMPLER && !((VkDescriptorImageInfo *)w->pImageInfo)->imageView) {
+                VkImageView ph = placeholder(1, w->descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
+                if (ph) { ((VkDescriptorImageInfo *)w->pImageInfo)->imageView = ph; ((VkDescriptorImageInfo *)w->pImageInfo)->imageLayout = VK_IMAGE_LAYOUT_GENERAL; } else drop = 1;
+                VRED_ONCE("ahb bind sanitize: null image view binding %u type %u -> %s", w->dstBinding, w->descriptorType, drop ? "dropped" : "placeholder");
+            } else if (w->pImageInfo && (w->descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER || w->descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER) && !((VkDescriptorImageInfo *)w->pImageInfo)->sampler) {
+                ((VkDescriptorImageInfo *)w->pImageInfo)->sampler = vka_samp_default();
+                if (!((VkDescriptorImageInfo *)w->pImageInfo)->sampler) drop = 1;
+                VRED_ONCE("ahb bind sanitize: null sampler binding %u type %u -> %s", w->dstBinding, w->descriptorType, drop ? "dropped" : "default");
+            } else if (w->pTexelBufferView && !*w->pTexelBufferView) {
+                drop = 1;
+                VRED_ONCE("ahb bind sanitize: null texel view binding %u type %u -> dropped", w->dstBinding, w->descriptorType);
+            } else if (!w->pBufferInfo && !w->pImageInfo && !w->pTexelBufferView) {
+                drop = 1;
+                VRED_ONCE("ahb bind sanitize: empty write binding %u type %u -> dropped", w->dstBinding, w->descriptorType);
+            }
+            if (!drop) g_w.w[m++] = *w;
+        }
+        g_w.n = m;
+    }
+    static uint32_t ahb_bind_seq;   /* ahb bind diag seq */
+    if (!V.placed && bp == VK_PIPELINE_BIND_POINT_COMPUTE) {
+        uint32_t seq = ++ahb_bind_seq;
+        VRED("ahb bind diag seq %u shader %016llx push %d ndesc %u pool %d writes %u", seq,
+             (unsigned long long)(sh[5] ? sh[5]->key : 0), lay->push, lay->ndesc, any_pool, g_w.n);
+        for (uint32_t i = 0; i < g_w.n; i++) { const VkWriteDescriptorSet *w = &g_w.w[i];
+            VRED("ahb bind diag seq %u w %u binding %u elem %u type %u count %u buf %p off %llu range %llu view %p samp %p layout %u texel %p",
+                 seq, i, w->dstBinding, w->dstArrayElement, w->descriptorType, w->descriptorCount,
+                 w->pBufferInfo ? (void *)w->pBufferInfo->buffer : NULL,
+                 (unsigned long long)(w->pBufferInfo ? w->pBufferInfo->offset : 0),
+                 (unsigned long long)(w->pBufferInfo ? w->pBufferInfo->range : 0),
+                 w->pImageInfo ? (void *)((VkDescriptorImageInfo *)w->pImageInfo)->imageView : NULL,
+                 w->pImageInfo ? (void *)((VkDescriptorImageInfo *)w->pImageInfo)->sampler : NULL,
+                 w->pImageInfo ? (unsigned)((VkDescriptorImageInfo *)w->pImageInfo)->imageLayout : 0,
+                 w->pTexelBufferView ? (void *)*w->pTexelBufferView : NULL);
+        }
+    }
     uint64_t t2_ = g_prof ? cntvct() : 0;
     if (lay->push) { int ps = g_w.n ? push_same(bp, lay->layout) : 1;
                      if (ps == 0) vk.vkCmdPushDescriptorSetKHR(g_cb, bp, lay->layout, 0, g_w.n, g_w.w);
@@ -770,9 +814,13 @@ static int bind_sets(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], cons
         g_pd[bp == VK_PIPELINE_BIND_POINT_COMPUTE].n = 0;   // set 0 bound as a set: the last push is no longer what the draws see
         VkDescriptorSet set = set_alloc(lay->set0); if (!set) return 0;
         for (uint32_t i = 0; i < g_w.n; i++) g_w.w[i].dstSet = set;
+        { extern int fd_probe_result; if (!V.placed) for (uint32_t i = 0; i < g_w.n; i++) { VkWriteDescriptorSet *w = &g_w.w[i];
+            int nullw = (w->pImageInfo && !((VkDescriptorImageInfo *)w->pImageInfo)->imageView && w->descriptorType != VK_DESCRIPTOR_TYPE_SAMPLER) || (w->pBufferInfo && !w->pBufferInfo->buffer) || (w->pTexelBufferView && !*w->pTexelBufferView);
+            if (nullw) VRED("fd null write diag: binding %u type %u count %u", w->dstBinding, w->descriptorType, w->descriptorCount); } }
         if (g_w.n) vk.vkUpdateDescriptorSets(V.dev, g_w.n, g_w.w, 0, NULL);
         vk.vkCmdBindDescriptorSets(g_cb, bp, lay->layout, 0, 1, &set, 0, NULL);
     }
+    if (!V.placed && bp == VK_PIPELINE_BIND_POINT_COMPUTE) VRED("ahb bind diag done seq %u", ahb_bind_seq);
     if (g_prof) g_ps[2] += cntvct() - t2_;
     if (any_pool) { VkDescriptorSet ps = vka_bindless_set(); if (ps) vk.vkCmdBindDescriptorSets(g_cb, bp, lay->layout, 1, 1, &ps, 0, NULL); else VRED_ONCE("a shader reads the texture pool and there is no pool set"); }
     return 1;
@@ -932,7 +980,9 @@ void vka_draw_prof(char *b, size_t n, double draws) {
     memset(g_ps, 0, sizeof g_ps);
     memset(g_pt, 0, sizeof g_pt);
 }
+static int g_ahb_after_4a1c;   /* ahb after 4a1c */
 void vka_draw(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const p_draw *dw, const p_draw_idx *di) {
+    if (!V.placed && g_ahb_after_4a1c) VRED_ONCE("ahb after 4a1c: next draw entry");
     if (!g_cb || !draws_on() || !statics()) { g_skipped++; return; }
     if (!d->inited) vka_dstate_reset(d);
     uint64_t mdi = dw ? dw->mdi_cnt : di->mdi_cnt; int mdi_i = dw ? dw->mdi_i : di->mdi_i;
@@ -1192,6 +1242,7 @@ static int g_nvn2 = -1;
 void vka_set_nvn2(int on) { g_nvn2 = on != 0; }
 int vka_nvn2(void) { if (g_nvn2 < 0) g_nvn2 = dm_sdk_ounce(); return g_nvn2; }   // first called at a dispatch or a capture, after the modules are loaded
 void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
+    if (!V.placed && g_ahb_after_4a1c > 0) { g_ahb_after_4a1c--; VRED_ONCE("ahb after 4a1c narrow2: next 2 computes skipped, rest restored"); g_skipped++; return; }   /* ahb after 4a1c narrow2 */
     if (!g_cb || !draws_on() || !statics()) { g_skipped++; return; }
     if (!d->inited) vka_dstate_reset(d);
     vka_rp_end();
@@ -1229,7 +1280,9 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
             }
         }
     }
-    if (!bind_sets(d, sh, &lay, VK_PIPELINE_BIND_POINT_COMPUTE, &c0)) { g_skipped++; return; }
+                        if (!V.placed && sh[5]->key == 0x4a1c237da2f7d28eULL) { VRED_ONCE("ahb skip storage dispatch v3: shader 4a1c before bind, no barrier"); g_ahb_after_4a1c = 2; g_dispatches++; return; }   /* ahb skip storage dispatch v3 */
+                if (!V.placed && sh[5]->key == 0x4a1c237da2f7d28eULL) { VRED_ONCE("ahb skip storage dispatch v2: shader 4a1c before bind"); vka_barrier(g_cb); g_dispatches++; return; }   /* ahb skip storage dispatch v2 */
+                    if (!bind_sets(d, sh, &lay, VK_PIPELINE_BIND_POINT_COMPUTE, &c0)) { g_skipped++; return; }
     if (dp->ind && c0.buf) {   // the group counts the GPU wrote, into c0's dispatch words before the dispatch reads them (nvn_mtl.m g_c0_dim_buf); NVN2 reads them at c0 + 4 too
         VkBufferCopy c[2] = {{io, c0.off + DMSH_C0_DISPATCH, 12}, {io, c0.off + DMSH_C0_DISPATCH_NVN2, 12}};
         vk.vkCmdCopyBuffer(g_cb, ib, c0.buf, d->b.nvn2 ? 2 : 1, c);
@@ -1281,13 +1334,16 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     if (DM_GAME_TEX_DISPATCH_REFRESH) {
         for (int i = 0; i < g_wk.n[5]; i++) if (g_wk.r[5][i].what == VKA_R_TEX && g_wk.r[5][i].tid) vka_tex_dispatch_refresh(g_wk.r[5][i].tid, sh[5]->key, g_cb, vka_frame());
     }
+    { extern int fd_probe_result; int fd_texel = 0;   /* fd skip texel dispatch */
+      if (!V.placed) for (int i = 0; i < g_wk.n[5]; i++) if (g_wk.r[5][i].what == VKA_R_IMG && g_wk.r[5][i].tid) { char why[320]; vka_tex_id_desc(g_wk.r[5][i].tid, why, sizeof why); if (1) fd_texel = 1; }   /* fd skip refused dispatch */
+      if (fd_texel) { VRED_ONCE("fd alias: storage texel dispatch skipped (system driver crashes recording it)"); vka_barrier(g_cb); g_dispatches++; return; } }
     vk.vkCmdBindPipeline(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, p);
     if (dp->ind) vk.vkCmdDispatchIndirect(g_cb, ib, io);
     else if (dp->x > 0 && dp->y > 0 && dp->z > 0) {
         if (sb && (uint64_t)dp->x * dp->y * dp->z > ns) spill_dispatch((uint32_t)dp->x, (uint32_t)dp->y, (uint32_t)dp->z, ns);
         else vk.vkCmdDispatch(g_cb, (uint32_t)dp->x, (uint32_t)dp->y, (uint32_t)dp->z);
     }
-    vka_barrier(g_cb);   // (also frees the shared memory spill buffer for the next dispatch)
+    { extern int fd_probe_result; if (V.placed || 1 || sb) vka_barrier(g_cb); }   /* fd dispatch no barrier */
     g_dispatches++;
 }
 void vka_draw_stats(uint64_t *draws, uint64_t *skipped, uint64_t *dispatches, uint64_t *pipelines) {

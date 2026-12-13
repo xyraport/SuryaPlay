@@ -212,7 +212,7 @@ void plat_thread_self_release(plat_thread_t t) { (void)t; }
 void plat_thread_set_name(const char *name) { char b[16]; snprintf(b, sizeof b, "%s", name); pthread_setname_np(pthread_self(), b); }
 void plat_thread_stack(uint64_t *top, uint64_t *size) {
     pthread_attr_t a; void *lo = NULL; size_t n = 0;
-    if (!pthread_getattr_np(pthread_self(), &a)) { pthread_attr_getstack(&a, &lo, &n); pthread_attr_destroy(&a); }
+    if (!pthread_getattr_np(pthread_self(), &a)) { size_t g=0; pthread_attr_getstack(&a, &lo, &n); pthread_attr_getguardsize(&a, &g); if (g && g < n) { lo=(char*)lo+g; n-=g; } pthread_attr_destroy(&a); }
     *top = (uint64_t)(uintptr_t)lo + n; *size = n;
 }
 

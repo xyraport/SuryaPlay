@@ -86,6 +86,17 @@ __attribute__((visibility("default"))) int nxhost_vk_readiness(char *buf, int n)
             break;
         }
     put(&o, "ext.count=%u\n", nde);
+    // daftar ekstensi lengkap (brief fallback memori langkah 1): semua nama, satu baris per ekstensi
+    for (uint32_t i = 0; i < nde; i++) put(&o, "ext.%s=1\n", de[i].extensionName);
+    {
+        static const char *const k_probe[] = {"VK_EXT_external_memory_host", "VK_KHR_external_memory_fd",
+            "VK_EXT_external_memory_dma_buf", "VK_ANDROID_external_memory_android_hardware_buffer"};
+        for (size_t k = 0; k < sizeof k_probe / sizeof *k_probe; k++) {
+            int has = 0;
+            for (uint32_t i = 0; i < nde; i++) if (!strcmp(de[i].extensionName, k_probe[k])) { has = 1; break; }
+            if (!has) put(&o, "ext.%s=0\n", k_probe[k]);
+        }
+    }
     free(de);
 
     // Driver identity (1.2 core) and the 1.1 / 1.3 properties the requirements may name

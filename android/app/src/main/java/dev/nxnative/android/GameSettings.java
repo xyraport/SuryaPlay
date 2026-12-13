@@ -35,6 +35,13 @@ final class GameSettings {
         } else Ui.add(box, new Ui.Setting(a, "⏱️", "[FPS] Frame Rate Cap", v -> cap(a, g, again)).value(capLabel(a, id)).chevron(a).view, 0);
         Ui.add(box, new Ui.Setting(a, "🎮", "[GPU] Driver", v -> driver(a, g, again)).value(driverLabel(a, id)).chevron(a).view, 0);
         Ui.add(box, new Ui.Setting(a, "⏲️", "GPU timing", v -> gpuTiming(a, g, again)).value(gpuTsLabel(a, id)).chevron(a).view, 0);
+        Ui.add(box, new Ui.Setting(a, "\uD83D\uDCFA", "Mode konsol", v -> opMode(a, g, again)).value(opModeLabel(a, id)).chevron(a).view, 0); /* GRAFIK13 */
+        Ui.add(box, new Ui.Setting(a, "\uD83C\uDFAF", "Cheat", v -> cheat(a, g, again)).value(cheatLabel(a, id)).chevron(a).view, 0);
+        /* LEMON21 scale per game + statistik main */
+        Ui.add(box, new Ui.Setting(a, "", "Resolution scale", v -> resScale(a, g, again)).value(scaleLabel(a, id)).chevron(a).view, 0);
+        Ui.Setting stats = new Ui.Setting(a, "", "Statistik main", null).value(Prefs.playLabel(a, id));
+        stats.view.setClickable(false);
+        Ui.add(box, stats.view, 0);
         Ui.Setting ret = new Ui.Setting(a, "⏸️", "Pause on return", null).toggle(a, Prefs.pauseOnReturn(a, id), (b, on) -> Prefs.pauseOnReturn(a, id, on));
         ret.value("Coming back from the background, the game waits paused for a tap");
         Ui.add(box, ret.view, 0);
@@ -103,6 +110,61 @@ final class GameSettings {
         d[0] = Ui.sheet(a, "GPU timing · " + g.name, box).setNegativeButton("Cancel", null).show();
     }
 
+    static String opModeLabel(MainActivity a, String id) {
+        String l = Prefs.opModeName(Prefs.gameOpMode(a, id));
+        return Prefs.ownOpMode(a, id) ? l : "Default \u00B7 " + l;
+    }
+    static String cheatLabel(MainActivity a, String id) {
+        String s = Prefs.cheatText(a, id);
+        if (s.isEmpty()) return "Belum ada cheat";
+        return (Prefs.cheatOn(a, id) ? "On" : "Off") + " \u00B7 " + Prefs.cheatFormat(s) + " \u00B7 " + s.split("\n").length + " baris";
+    }
+    private static void opMode(MainActivity a, Game g, Runnable done) {
+        String[] labels = new String[Prefs.OPMODES.length + 1];
+        labels[0] = "Default (" + Prefs.opModeName(Prefs.opMode(a)) + ")";
+        System.arraycopy(Prefs.OPMODE_NAMES, 0, labels, 1, Prefs.OPMODE_NAMES.length);
+        int checked = Prefs.ownOpMode(a, g.titleId) ? 1 + Math.max(0, java.util.Arrays.asList(Prefs.OPMODES).indexOf(Prefs.gameOpMode(a, g.titleId))) : 0;
+        new AlertDialog.Builder(a).setTitle("Mode konsol \u00B7 " + g.name).setSingleChoiceItems(labels, checked, (x, w) -> {
+            Prefs.gameOpMode(a, g.titleId, w == 0 ? null : Prefs.OPMODES[w - 1]);
+            x.dismiss(); done.run();
+        }).setNegativeButton("Cancel", null).show();
+    }
+    /* Cheat format Atmosphere: [Nama cheat] lalu baris kode hex. Disimpan per game,
+       ditulis ke file + DM_CHEATS saat start. Host belum menerapkan patch memori,
+       jadi ini penyimpanan/UI dulu, bukan cheat aktif. */
+    static String scaleLabel(MainActivity a, String id) {
+        String l = Prefs.gameResScale(a, id) + "x";
+        return Prefs.ownResScale(a, id) ? l : "Default \u00B7 " + l;
+    }
+    private static void resScale(MainActivity a, Game g, Runnable done) {
+        String[] labels = new String[Prefs.SCALES.length + 1];
+        labels[0] = "Default (" + Prefs.resScale(a) + "x)";
+        System.arraycopy(Prefs.SCALE_NAMES, 0, labels, 1, Prefs.SCALE_NAMES.length);
+        int checked = Prefs.ownResScale(a, g.titleId) ? 1 + Math.max(0, java.util.Arrays.asList(Prefs.SCALES).indexOf(Prefs.gameResScale(a, g.titleId))) : 0;
+        new AlertDialog.Builder(a).setTitle("Resolution scale \u00B7 " + g.name).setSingleChoiceItems(labels, checked, (x, w) -> {
+            Prefs.gameResScale(a, g.titleId, w == 0 ? null : Prefs.SCALES[w - 1]);
+            x.dismiss();
+            done.run();
+        }).setNegativeButton("Cancel", null).show();
+    }
+    private static void cheat(MainActivity a, Game g, Runnable done) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(Ui.small(a, "Format Atmosphere [Nama cheat] + kode, atau .pchtxt (@nsobid/@flag). Tersimpan per game, dikirim ke host sebagai DM_CHEATS saat start. Host belum menerapkan patch memori, jadi cheat belum aktif di game."));
+        android.widget.CheckBox on = new android.widget.CheckBox(a);
+        on.setText("Cheat aktif");
+        on.setChecked(Prefs.cheatOn(a, g.titleId));
+        box.addView(on);
+        EditText et = new EditText(a);
+        et.setText(Prefs.cheatText(a, g.titleId));
+        et.setHint("[Uang tak terbatas]\n04000000 00123456 000F423F");
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        et.setMinLines(6);
+        box.addView(et);
+        Ui.sheet(a, "Cheat \u00B7 " + g.name, box)
+            .setPositiveButton("Simpan", (x, w) -> { Prefs.cheatOn(a, g.titleId, on.isChecked()); Prefs.cheatText(a, g.titleId, et.getText().toString()); done.run(); })
+            .setNegativeButton("Cancel", null).show();
+    }
     private static void resolution(MainActivity a, Game g, Runnable done) {
         String[] labels = new String[Prefs.WINDOWS.length + 1];
         labels[0] = "Default (" + Prefs.windowName(Prefs.defaultWindow(a, g.titleId), false) + ")";

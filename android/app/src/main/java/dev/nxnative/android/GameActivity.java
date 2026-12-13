@@ -57,6 +57,194 @@ import java.util.Map;
 public final class GameActivity extends Activity implements SurfaceHolder.Callback, InputManager.InputDeviceListener {
     private static final int KEEP_LOGS = 10;
 
+    /* FULLSCREEN11: full screen immersive, swipe tepi buat munculin bar sebentar */
+    
+
+
+    /* FULL23: fullscreen beneran. API 30+ hanya WindowInsetsController,
+       TANPA flag legacy setSystemUiVisibility (campuran keduanya di
+       Android 15/16 bikin status/nav bar muncul lagi walau toggle On).
+       Kalau bar muncul lagi (swipe/screenshot/dialog), listener insets
+       menyembunyikan ulang. Toggle Full screen tetap mengontrol on/off. */
+    private void hideBars23() {
+        try {
+            android.view.Window w = getWindow();
+            android.view.View d = w.getDecorView();
+            if (Prefs.fullscreen(this)) {
+                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                    lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                    w.setAttributes(lp);
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(false);
+                    android.view.WindowInsetsController c = d.getWindowInsetsController();
+                    if (c == null) c = w.getInsetsController();
+                    if (c != null) {
+                        c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                        c.hide(android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars());
+                    }
+                    d.setOnApplyWindowInsetsListener((v, in) -> {
+                        if (Prefs.fullscreen(this) && in.isVisible(android.view.WindowInsets.Type.statusBars()))
+                            v.postDelayed(() -> hideBars23(), 350);
+                        return in;
+                    });
+                } else {
+                    d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                }
+            } else {
+                w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                d.setOnApplyWindowInsetsListener(null);
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(true);
+                    android.view.WindowInsetsController c = d.getWindowInsetsController();
+                    if (c == null) c = w.getInsetsController();
+                    if (c != null) c.show(android.view.WindowInsets.Type.systemBars());
+                } else {
+                    d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_VISIBLE);
+                }
+            }
+        } catch (Throwable ignore) {}
+    }
+    void applyFullscreen23() {
+        hideBars23();
+        try {
+            android.view.View d = getWindow().getDecorView();
+            d.post(() -> hideBars23());
+            d.postDelayed(() -> hideBars23(), 150);
+            d.postDelayed(() -> hideBars23(), 600);
+            d.postDelayed(() -> hideBars23(), 1500);
+        } catch (Throwable ignore) {}
+    }
+    /* FULL20 cara Peanuts Native: halaman landscape tanpa status bar,
+       layar game tanpa system bars (immersive sticky, swipe tepi muncul
+       sebentar lalu sembunyi lagi). Toggle Full screen tetap mengontrol:
+       ON sembunyi status+nav bar, OFF bar kembali. Diterapkan ulang saat
+       focus, resume, dan rotasi (onConfigurationChanged). */
+    private void peanutsBars20() {
+        try {
+            android.view.Window w = getWindow();
+            android.view.View d = w.getDecorView();
+            if (Prefs.fullscreen(this)) {
+                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                    lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                    w.setAttributes(lp);
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(false);
+                    android.view.WindowInsetsController c = w.getInsetsController();
+                    if (c != null) {
+                        c.hide(android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars());
+                        c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    }
+                }
+                d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                d.setOnSystemUiVisibilityChangeListener(vis -> {
+                    if (Prefs.fullscreen(this) && (vis & android.view.View.SYSTEM_UI_FLAG_FULLSCREEN) == 0)
+                        d.postDelayed(() -> peanutsBars20(), 1200);
+                });
+            } else {
+                w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(true);
+                    android.view.WindowInsetsController c = w.getInsetsController();
+                    if (c != null) c.show(android.view.WindowInsets.Type.systemBars());
+                }
+                d.setOnSystemUiVisibilityChangeListener(null);
+                d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_VISIBLE);
+            }
+        } catch (Throwable ignore) {}
+    }
+    void applyFullscreen20() {
+        peanutsBars20();
+        try {
+            android.view.View d = getWindow().getDecorView();
+            d.post(() -> peanutsBars20());
+            d.postDelayed(() -> peanutsBars20(), 150);
+            d.postDelayed(() -> peanutsBars20(), 600);
+        } catch (Throwable ignore) {}
+    }
+    /* FULL19: fullscreen kuat, status+nav bar sembunyi beneran */
+    private void hideBars19() {
+        try {
+            android.view.Window w = getWindow();
+            android.view.View d = w.getDecorView();
+            if (Prefs.fullscreen(this)) {
+                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                    lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                    w.setAttributes(lp);
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(false);
+                    android.view.WindowInsetsController c = w.getInsetsController();
+                    if (c != null) {
+                        c.hide(android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars());
+                        c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    }
+                }
+                d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            } else {
+                w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(true);
+                    android.view.WindowInsetsController c = w.getInsetsController();
+                    if (c != null) c.show(android.view.WindowInsets.Type.systemBars());
+                }
+                d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_VISIBLE);
+            }
+        } catch (Throwable ignore) {}
+    }
+    void applyFullscreen19() {
+        hideBars19();
+        try {
+            android.view.View d = getWindow().getDecorView();
+            d.post(() -> hideBars19());
+            d.postDelayed(() -> hideBars19(), 150);
+            d.postDelayed(() -> hideBars19(), 600);
+        } catch (Throwable ignore) {}
+    }
+    void applyFullscreen11() { /* CRASH18 fullscreen aman, gagal diam */ try { applyFullscreen11Inner(); } catch (Throwable ignored) {} }
+    void applyFullscreen11Inner() {
+        android.view.Window w = getWindow();
+        if (Prefs.fullscreen(this)) {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                w.setDecorFitsSystemWindows(false);
+                android.view.WindowInsetsController c = w.getInsetsController();
+                if (c != null) { c.hide(android.view.WindowInsets.Type.systemBars()); c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); }
+            } else {
+                w.getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_FULLSCREEN | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            }
+        } else {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                w.setDecorFitsSystemWindows(true);
+                android.view.WindowInsetsController c = w.getInsetsController();
+                if (c != null) c.show(android.view.WindowInsets.Type.systemBars());
+            } else w.getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_VISIBLE);
+        }
+    }
+    @Override public void onWindowFocusChanged(boolean focus) { super.onWindowFocusChanged(focus); if (focus) applyFullscreen23(); }
+
+
     private TextView overlay;
     private TextView tag, fps, fpsRest;   // the build tag (top right) and the stats panel (top left, Overlay), drawn by the launcher over the game (no GPU work in the host)
     private LinearLayout fpsPanel;
@@ -78,6 +266,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        getWindow().getDecorView().post(() -> applyFullscreen23()); /* CRASH18 tunda fullscreen */
         // This game's own host (libnxhost_<title ID>.so, with its profile compiled in): a game this APK has no profile for gets a sentence, not a crash
         String id = String.valueOf(getIntent().getStringExtra("title_id"));
         try {
@@ -100,8 +289,18 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         root.addView(controls, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // The build tag: always shown, whatever the overlay switches say, so every screenshot and recording names its build; bold, in the top-right corner, dropped below the top edge
         tag = overlayText(Gravity.TOP | Gravity.END, 1f);
-        tag.setText(Prefs.buildTag(this));
-        Ui.init(this); tag.setTypeface(Typeface.DEFAULT_BOLD); tag.setTextSize(13); tag.setLetterSpacing(0.02f);
+        Ui.init(this);
+        android.text.SpannableStringBuilder badge = new android.text.SpannableStringBuilder("SURYAPLAY  V" + BuildConfig.VERSION_NAME);
+        badge.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFFFFF), 0, 5, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        badge.setSpan(new android.text.style.ForegroundColorSpan(0xFFFF1F3D), 5, 9, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        badge.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFFFFF), 9, badge.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        tag.setText(badge);
+        tag.setTypeface(Ui.faceDisplay(900)); tag.setTextSize(12); tag.setLetterSpacing(0.10f);
+        tag.getPaint().setTextSkewX(-0.18f);
+        tag.setShadowLayer(10, 0, 0, 0xB3FF1F3D);
+        tag.setBackground(new ChamferDrawable(0xE00C0C10, 0xFFFF1F3D, 8 * getResources().getDisplayMetrics().density, 1));
+        tag.setPadding(Math.round(10 * getResources().getDisplayMetrics().density), Math.round(4 * getResources().getDisplayMetrics().density),
+                Math.round(10 * getResources().getDisplayMetrics().density), Math.round(4 * getResources().getDisplayMetrics().density));
         FrameLayout.LayoutParams tagLp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         tagLp.topMargin = Math.round(10 * getResources().getDisplayMetrics().density);
         tagLp.rightMargin = Math.round(8 * getResources().getDisplayMetrics().density);
@@ -114,26 +313,52 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // The stats panel, kept small so it stays off the game: the FPS line, the yellow bar and frame-time graph under it, then the other rows
         float dp0 = getResources().getDisplayMetrics().density;
         fpsPanel = new LinearLayout(this);
-        fpsPanel.setOrientation(LinearLayout.VERTICAL);
-        fpsPanel.setPadding(Math.round(8 * dp0), Math.round(5 * dp0), Math.round(8 * dp0), Math.round(5 * dp0));
+        fpsPanel.setOrientation(LinearLayout.HORIZONTAL);   // overlay satu baris datar ala Winlator
+        // overlay datar ala Winlator: tanpa kotak, teks transparan berbayang
+        fpsPanel.setPadding(Math.round(4 * dp0), Math.round(2 * dp0), Math.round(4 * dp0), Math.round(2 * dp0));
         fpsPanel.setAlpha(0.92f);
-        android.graphics.drawable.GradientDrawable panelBg = new android.graphics.drawable.GradientDrawable();
-        panelBg.setColor(0xB3121622);
-        panelBg.setCornerRadius(11 * dp0);
-        panelBg.setStroke(Math.max(1, Math.round(dp0)), 0x66E8B84B);
-        fpsPanel.setBackground(panelBg);
-        fpsPanel.setClickable(false);
+        fpsPanel.setBackground(null);
+        // overlay bisa digeser: seret untuk pindah, posisi disimpan
+        fpsPanel.setClickable(true);
         fpsPanel.setFocusable(false);
+        fpsPanel.setOnTouchListener(new View.OnTouchListener() {
+            private float downX, downY;
+            private int startLeft, startTop;
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        downX = e.getRawX(); downY = e.getRawY();
+                        startLeft = lp.leftMargin; startTop = lp.topMargin;
+                        return true;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        lp.leftMargin = Math.max(0, startLeft + Math.round(e.getRawX() - downX));
+                        lp.topMargin = Math.max(0, startTop + Math.round(e.getRawY() - downY));
+                        v.setLayoutParams(lp);
+                        return true;
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        Prefs.of(GameActivity.this).edit()
+                                .putInt("overlay_x", lp.leftMargin)
+                                .putInt("overlay_y", lp.topMargin).apply();
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
         fps = overlayText(Gravity.START, 1f);
         fps.setBackground(null);
         fps.setPadding(0, 0, 0, 0);
-        fps.setTypeface(Ui.face(700));
+        fps.setTypeface(Ui.faceDisplay(900));
+        fps.setTextSize(13);
+        fps.setShadowLayer(3, 0, 1, 0xCC000000);
         LinearLayout fpsTop = new LinearLayout(this);
         fpsTop.setOrientation(LinearLayout.HORIZONTAL);
         fpsTop.setGravity(Gravity.CENTER_VERTICAL);
         fpsTop.addView(fps, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         perfGraph = new PerfGraph(this, false);
-        LinearLayout.LayoutParams graphLp = new LinearLayout.LayoutParams(Math.round(62 * dp0), Math.round(24 * dp0));
+        LinearLayout.LayoutParams graphLp = new LinearLayout.LayoutParams(Math.round(44 * dp0), Math.round(16 * dp0));
         graphLp.leftMargin = Math.round(7 * dp0);
         fpsTop.addView(perfGraph, graphLp);
         fpsPanel.addView(fpsTop, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -141,17 +366,21 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.round(7 * dp0));
         barLp.topMargin = Math.round(2 * dp0);
         barLp.bottomMargin = Math.round(2 * dp0);
+        perfBar.setVisibility(View.GONE);   // overlay datar: tanpa bar bawah
         fpsPanel.addView(perfBar, barLp);
         fpsRest = overlayText(Gravity.START, 1f);
         fpsRest.setBackground(null);
         fpsRest.setPadding(0, 0, 0, 0);
         fpsRest.setTypeface(Ui.face(600));
+        fpsRest.setTextSize(11);
+        fpsRest.setTextSize(9);
+        fpsRest.setShadowLayer(3, 0, 1, 0xCC000000);
         fpsPanel.addView(fpsRest, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         FrameLayout.LayoutParams fpsLp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        fpsLp.topMargin = Math.round(10 * dp0);
-        fpsLp.leftMargin = Math.round(8 * dp0);
-        fpsPanel.setMinimumWidth(Math.round(150 * dp0));
-        root.addView(fpsPanel, fpsLp);
+        fpsLp.topMargin = Prefs.of(this).getInt("overlay_y", Math.round(10 * dp0));
+        fpsLp.leftMargin = Prefs.of(this).getInt("overlay_x", Math.round(8 * dp0));
+        fpsPanel.setMinimumWidth(0);
+        root.addView(fpsPanel, root.indexOfChild(controls), fpsLp);   // panel overlay di bawah kontrol, tombol tidak ketutup
         stats = new Overlay(this);
         panel = new SidePanel(this, box -> controls.controlRows(this, box));
         root.addView(panel, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -217,11 +446,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         t.setAlpha(alpha);
         t.setPadding(Math.round(8 * dp), Math.round(4 * dp), Math.round(8 * dp), Math.round(4 * dp));
         t.setLineSpacing(0, 1.05f);
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0xB3121622);
-        bg.setCornerRadius(11 * dp);
-        bg.setStroke(Math.max(1, Math.round(dp)), 0x66E8B84B);
-        t.setBackground(bg);
+        t.setBackground(new ChamferDrawable(0xE00C0C10, 0xFFFF1F3D, 18 * dp, Math.max(1, Math.round(dp))));
         t.setClickable(false);
         t.setFocusable(false);
         return t;
@@ -239,13 +464,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         PerfGraph(Context c, boolean barOnly) {
             super(c);
             this.barOnly = barOnly;
-            bar.setColor(0xFFE8B84B);
+            bar.setColor(0xFFFF1F3D);
             track.setColor(0x33FFFFFF);
-            line.setColor(0xFFE8B84B);
+            line.setColor(0xFFFF1F3D);
             line.setStyle(Paint.Style.STROKE);
             line.setStrokeWidth(1.5f * c.getResources().getDisplayMetrics().density);
             line.setStrokeJoin(Paint.Join.ROUND);
-            fill.setColor(0x33E8B84B);
+            fill.setColor(0x33FF1F3D);
         }
         void update(float[] h, float f, int t) { hist = h; fpsNow = f; target = t > 0 ? t : 60; invalidate(); }
         @Override protected void onDraw(Canvas cv) {
@@ -288,7 +513,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             boolean graph = stats.graphOn();
             if (graph && nl >= 0) {
                 fps.setText(t.subSequence(0, nl));
-                fpsRest.setText(t.subSequence(nl + 1, t.length()));
+                fpsRest.setText(t.subSequence(nl + 1, t.length()).toString().replace("\n", "  "));
                 fpsRest.setVisibility(View.VISIBLE);
             } else {
                 fps.setText(t);
@@ -385,6 +610,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     // host's needs and the game's readiness.tsv. Required items missing: a dialog names them with the GPU and driver, and the player goes back or tries anyway; degraded
     // ones: a notice the player can turn off for this phone and driver. Its one line goes into the game's log after the start ([readiness] ...) ----
     private boolean readinessDone, triedAnyway;
+    private AlertDialog readinessDlg;
     private String readinessLine;
     private static final long READINESS_WAIT_MS = 8000;
 
@@ -434,18 +660,31 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String gpu = "GPU: " + Readiness.gpu(f) + "\nMemory: " + f.get("ram_gib") + " GiB as Android reports it.";
         // The notice is short (what is missing, by name); Details has each item's sentence, the GPU and Copy report
         if (!fails.isEmpty()) {
-            StringBuilder m = new StringBuilder("Missing: ");
-            for (Readiness.Check c : fails) m.append(c.title).append(", ");
-            m.setLength(m.length() - 2);
-            // Without placed memory maps the GPU sees none of the game's memory: draws are off (vka_draw.c), so the result is certain, not "may"
-            boolean placed = false;
-            for (Readiness.Check c : fails) placed |= "ext.VK_KHR_map_memory2".equals(c.fact) || "ext.VK_EXT_map_memory_placed".equals(c.fact) || "feature.memoryMapPlaced".equals(c.fact);
+            // ui17 readiness ahb: placed hilang tapi AHB ada = fallback AHB pool jalan
+            // (vka_mem.c ahb_place), layar tetap digambar; bukan black screen lagi.
+            boolean placed = false, placedOnly = true;
+            for (Readiness.Check c : fails) {
+                boolean placedFact = "ext.VK_KHR_map_memory2".equals(c.fact) || "ext.VK_EXT_map_memory_placed".equals(c.fact) || "feature.memoryMapPlaced".equals(c.fact);
+                placed |= placedFact; placedOnly &= placedFact;
+            }
+            boolean ahb = "1".equals(f.get("ext.VK_ANDROID_external_memory_android_hardware_buffer"));
             GpuDriver.Info drv = GpuDriver.selected(this, id);
-            if (placed) m.append(".\n\nWith this GPU driver (").append(drv == null ? "System" : drv.label()).append(") nothing is drawn: the screen stays black while the game runs. ")
-                    .append(drv == null ? "Pick a custom driver that has placed memory maps" : "Pick System (the phone's own driver)")
-                    .append(" in Settings › GPU driver, or in this game's Game settings.");
-            else m.append(".\n\nThe game may stop or draw wrongly. A custom GPU driver (Settings › GPU driver) may help.");
-            readinessDialog("Not ready for this game", m.toString(), details(fails, warns, gpu), report, placed ? "Start anyway (black screen)" : "Try anyway", true);
+            if (placed && placedOnly && ahb) {
+                String m = "This GPU driver (" + (drv == null ? "System" : drv.label()) + ") has no placed memory maps, "
+                        + "so the AHB fallback is used instead. The game draws normally, but may run slower or still crash. "
+                        + "A custom GPU driver with placed memory maps (Settings \u203a GPU driver) is still the best option.";
+                readinessDialog("Ready, with limits", m, details(fails, warns, gpu), report, "Continue", false);
+            } else {
+                StringBuilder m = new StringBuilder("Missing: ");
+                for (Readiness.Check c : fails) m.append(c.title).append(", ");
+                m.setLength(m.length() - 2);
+                if (placed && ahb) m.append(".\n\nPlaced memory maps are missing, so the AHB fallback is used for guest memory; the items above are still missing.");
+                else if (placed) m.append(".\n\nWith this GPU driver (").append(drv == null ? "System" : drv.label())
+                        .append(") there is no placed memory and no AHB fallback: the screen may stay black. ")
+                        .append("Pick a custom driver in Settings \u203a GPU driver, or in this game's Game settings.");
+                else m.append(".\n\nThe game may stop or draw wrongly. A custom GPU driver (Settings \u203a GPU driver) may help.");
+                readinessDialog("Not ready for this game", m.toString(), details(fails, warns, gpu), report, "Try anyway", true);
+            }
         } else if (!warns.isEmpty() && !Prefs.of(this).getString(Prefs.gameKey("readiness_seen", id), "").equals(warnKey(f, warns))) {
             StringBuilder m = new StringBuilder("Runs with less: ");
             for (Readiness.Check c : warns) m.append(c.title).append(", ");
@@ -478,7 +717,28 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String id = titleId();
         android.widget.CheckBox again = required ? null : new android.widget.CheckBox(this);
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(title).setCancelable(false).setNeutralButton("Details", null);
-        if (again == null) b.setMessage(msg);
+        if (again == null) {
+            int p = Math.round(20 * getResources().getDisplayMetrics().density);
+            android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+            box.setOrientation(android.widget.LinearLayout.VERTICAL);
+            box.setPadding(p, p / 2, p, 0);
+            TextView t = new TextView(this);
+            t.setText(msg);
+            t.setTextColor(Ui.INK);   // dialog readiness gaming
+            t.setTypeface(Ui.face(500));
+            t.setTextSize(15);
+            box.addView(t);
+            android.widget.Button drv = new android.widget.Button(this);
+            drv.setText("Pilih driver custom");   // tombol driver custom gaming
+            drv.setTextColor(0xFFFFFFFF);
+            drv.setTypeface(Ui.faceDisplay(700));
+            drv.setBackground(ChamferDrawable.gradient(new int[] {Ui.MAROON_DEEP, Ui.GOLD}, 0, 12 * getResources().getDisplayMetrics().density, 0));
+            drv.setOnClickListener(v -> GpuDriver.dialog(this, 9911));
+            box.addView(drv);
+            android.widget.ScrollView sv = new android.widget.ScrollView(this);
+            sv.addView(box);
+            b.setView(sv);
+        }
         else {
             int p = Math.round(20 * getResources().getDisplayMetrics().density);
             android.widget.LinearLayout box = new android.widget.LinearLayout(this);
@@ -502,6 +762,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         });
         b.setNegativeButton("Back", (d, w) -> end());
         AlertDialog d = b.create();
+        readinessDlg = d;   // ui17: ditutup sesudah pick driver
         // Details opens over the notice and keeps it open; Copy report there keeps Details open
         d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
             AlertDialog dd = new AlertDialog.Builder(this).setTitle("Readiness check").setMessage(details).setPositiveButton("Close", null).setNeutralButton("Copy report", null).create();
@@ -510,6 +771,19 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }));
         d.show();
     }
+    // ui17 pick driver: hasil "Pilih driver custom" (9911) dulu dibuang (tidak ada
+    // onActivityResult di GameActivity), jadi driver tidak pernah kepakai. Sekarang:
+    // terima pick, tutup dialog readiness, cek ulang dengan driver baru, start lagi.
+    @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != 9911) return;
+        if (data == null || data.getData() == null) return;   // batal pick: dialog tetap
+        GpuDriver.picked(this, data.getData());
+        if (readinessDlg != null) { readinessDlg.dismiss(); readinessDlg = null; }
+        readinessDone = false; probeDone = false; triedAnyway = false;
+        start();
+    }
+
     private void noteOwnRate() {
         try {
             String[] f = Native.fpsCapStatus().split(" ");
@@ -545,9 +819,31 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // Game resolution: the game's own setting, else the main screen's: the window size the host gives the game (window_fn), or the graphics scale and operation
             // mode that give that size (graphics_scale rows), as its profile says (Profile.resolutionEnv); nothing for a game with neither
             Profile prof = Profile.of(id);
-            if (prof != null) env.addAll(prof.resolutionEnv(Prefs.gameWindow(this, id)));
+            /* GRAFIK13 docked/handheld + cheat */
+            String op13 = Prefs.gameOpMode(this, id);
+            String win13 = "docked".equals(op13) ? Prefs.windowDocked(this) : "handheld".equals(op13) ? Prefs.windowHandheld(this) : Prefs.gameWindow(this, id);
+            /* OPMODE16 docked/handheld fungsi, bukan tampilan: pilihan eksplisit
+               jadi satu-satunya DM_OPMODE yang sampai host. resolutionEnv game
+               scale juga menulis DM_OPMODE dari pilihan window, dan env.txt user
+               ditambah sesudah ini; keduanya dibuang di bawah. */
+            String opEnv16 = "auto".equals(op13) ? null : "DM_OPMODE=" + ("handheld".equals(op13) ? 0 : 1);
+            String winEnv16 = null;
+            if (prof != null) for (String kv : prof.resolutionEnv(win13)) {
+                if (kv.startsWith("DM_OPMODE=")) { if (opEnv16 == null) env.add(kv); }
+                else { env.add(kv); if (kv.startsWith("DM_WINDOW_SIZE=")) winEnv16 = kv; }
+            }
+            if (opEnv16 != null) env.add(opEnv16);
+            if (Prefs.cheatOn(this, id) && !Prefs.cheatText(this, id).isEmpty()) {
+                try {
+                    File cf = new File(mkdirs(new File(files, "cheats")), id + ".txt");
+                    java.nio.file.Files.write(cf.toPath(), Prefs.cheatText(this, id).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    env.add("DM_CHEATS=" + cf);
+                } catch (IOException e) { Native.note("[RED] cheat tidak tertulis: " + e.getMessage()); }
+            }
             Lsfg.env(this, env);   // frame generation: the user's Lossless.dll and the settings
-            Fsr.env(this, env);   // FSR 1 upscaling (the in-game panel)
+            Fsr.env(this, env);
+
+            Preset.env(this, env);   // DM_PRESET + DM_GPU_REPORT (preset terpilih, path laporan GPU host)   // FSR 1 upscaling (the in-game panel)
             int cap = Prefs.fpsCap(this, id);   // the game's own frame rate cap (its in-game panel, its Game settings), else the main screen's (unset: the profile's fps_target)
             if (cap > 0) fpsTarget = cap;
             if (cap >= 0) env.add("DM_FPS_TARGET=" + cap);
@@ -555,6 +851,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String ts = Prefs.gpuTs(this, id);   // Game settings › GPU timing; unset: the profile's gpu_timestamps (a DM_NVN_GPU_TS line of env.txt or the game's own lines comes later and wins)
             if (ts != null) env.add("DM_NVN_GPU_TS=" + ts);
             env.addAll(user);
+            /* OPMODE16 final sesudah env user: pilihan Mode konsol menang,
+               tepat satu entri DM_OPMODE + DM_WINDOW_SIZE di env host. */
+            if (opEnv16 != null) { env.removeIf(kv -> kv.startsWith("DM_OPMODE=")); env.add(opEnv16); }
+            if (opEnv16 != null && winEnv16 != null) { env.removeIf(kv -> kv.startsWith("DM_WINDOW_SIZE=")); env.add(winEnv16); }
+            /* LEMON21 resolution scale final ke host + statistik main */
+            String scale21 = Prefs.gameResScale(this, id);
+            if (!"1".equals(scale21)) { env.removeIf(kv -> kv.startsWith("DM_GRAPHICS_SCALE=")); env.add("DM_GRAPHICS_SCALE=" + scale21); }
+            Native.note("[nxlaunch] resolution scale: " + scale21 + "x, mode grafik " + Prefs.gfxMode(this));
+            Prefs.sessionStart(this, id);
             String modOverlay = ModRuntime.romfsOverlayEnv(game); if (modOverlay != null) env.add(modOverlay);
             for (String kv : env) if (kv.startsWith("DM_OVERLAY=")) overlayEnv = !kv.substring(11).trim().equals("0");
             String[] args = {"nxhost", packDir.getPath()};
@@ -564,6 +869,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // Read once the game has run a while (the host finds the game's limiter after it starts); the in-game panel updates it too
             ui.postDelayed(this::noteOwnRate, 30000);
             hostRunning = true;
+            /* SETAUDIT16 bukti settingan fungsi: env yang benar-benar dikirim ke host */
+            StringBuilder sa16=new StringBuilder("[nxlaunch] settings to host:");
+            for(String kv:env){ if(kv.startsWith("DM_")&&!kv.startsWith("DM_ROMFS=")&&!kv.startsWith("DM_SAVE=")&&!kv.startsWith("DM_TEMP=")&&!kv.startsWith("DM_ROOT=")&&!kv.startsWith("DM_AOC")&&!kv.startsWith("DM_CTL=")&&!kv.startsWith("DM_BUILD")) sa16.append(" ").append(kv); }
+            Native.note(sa16.toString());
+
+            Native.note("[nxlaunch] console mode: " + op13 + (opEnv16 != null ? " (" + opEnv16 + ", window " + win13 + ")" : " (profil game, tanpa DM_OPMODE)")); /* OPMODE16 bukti di log */
             if (readinessLine != null) Native.note(readinessLine + (triedAnyway ? "; the player chose Try anyway" : ""));   // the readiness check (readinessHold)
             Native.note("[nxlaunch] game: " + game + (Nup.isNup(game) ? " (.nup)" : " (folder)") + ", DM_ROMFS " + romfs + ", pack " + packDir);
             Native.note("[nxlaunch] save: " + save + " (" + saveHow + ")" + (saveNote != null ? "; " + saveNote : ""));
@@ -641,7 +952,27 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * overlay and log loops stop, so a screen created again does not double them (two deviceAdded per pad, two route resets per change) or keep this one alive.
      * The game itself is left as it is: onStop has suspended it
      */
+    @Override public void onTrimMemory(int level) {
+
+        super.onTrimMemory(level);
+
+        // Sistem minta memori dibebaskan: host membuang cache non-esensial lewat live control (ctl "trim")
+        try {
+
+            File ext = getExternalFilesDir(null);
+
+            if (ext != null) java.nio.file.Files.write(new File(ext, "ctl.txt").toPath(),
+                    "trim\n".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+
+            Native.note("[nxlaunch] onTrimMemory " + level + ": trim sent to the host");
+
+        } catch (Exception e) { /* trim gagal tidak boleh mengganggu game */ }
+
+    }
+
     @Override protected void onDestroy() {
+        try { Prefs.sessionEnd(this, titleId()); } catch (Exception e) {}
         ui.removeCallbacksAndMessages(null);
         if (inputManager != null) inputManager.unregisterInputDeviceListener(this);
         if (audio != null) {
@@ -823,7 +1154,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         Native.lifecycle(2);
     }
     @Override protected void onResume() {
-        super.onResume();
+        super.onResume(); applyFullscreen23(); /* FULL19 resume */
         if (!started) return;
         resumedNow = true;
         Native.lifecycle(3);
@@ -841,7 +1172,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         super.onStop();
     }
     @Override public void onConfigurationChanged(Configuration c) {
-        super.onConfigurationChanged(c);
+        super.onConfigurationChanged(c); applyFullscreen23(); /* FULL20 rotasi */
         if (started) Native.motionRotation((android.os.Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay()).getRotation());
     }
 

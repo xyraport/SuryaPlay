@@ -1,30 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- HexaPlay gaming dark palette -->
-    <color name="hp_bg">#FF070B14</color>
-    <color name="hp_surface">#FF0D1424</color>
-    <color name="hp_surface_2">#FF131E36</color>
-    <color name="hp_card">#FF20262C</color>
-    <color name="hp_card_stroke">#FF2E363E</color>
-    <color name="hp_text">#FFF8FAFC</color>
-    <color name="hp_text_2">#FF9AA7B0</color>
-    <color name="hp_ink">#FFF8FAFC</color>
-    <color name="hp_muted">#FF94A3B8</color>
-    <color name="hp_hairline">#FF1E3A5F</color>
-    <color name="hp_accent">#FF22D3EE</color>
-    <color name="hp_banana">#FF3B82F6</color>
-    <color name="hp_banana_deep">#FF2563EB</color>
+    <!-- SuryaPlay gaming hitam-merah (brief UI): satu palet untuk kedua qualifier -->
+    <color name="hp_bg">#FFF3F4F7</color>
+    <color name="hp_surface">#FFFFFFFF</color>
+    <color name="hp_surface_2">#FFEEF0F4</color>
+    <color name="hp_card">#FFFFFFFF</color>
+    <color name="hp_card_stroke">#FFE3A5AF</color>
+    <color name="hp_text">#FF1C2030</color>
+    <color name="hp_text_2">#FF5D6272</color>
+    <color name="hp_ink">#FF1C2030</color>
+    <color name="hp_muted">#FF5D6272</color>
+    <color name="hp_hairline">#FFE3A5AF</color>
+    <color name="hp_accent">#FFC92A41</color>
+    <color name="hp_banana">#FFC92A41</color>
+    <color name="hp_banana_deep">#FF9E1F33</color>
     <color name="hp_on_banana">#FFFFFFFF</color>
-    <color name="hp_ok">#FF34D399</color>
-    <color name="hp_ok_tint">#FF062E24</color>
-    <color name="hp_warn">#FFFBBF24</color>
-    <color name="hp_warn_tint">#FF291D06</color>
-    <color name="hp_bad">#FFF87171</color>
-    <color name="hp_bad_tint">#FF2A0C0E</color>
-    <color name="hp_tint">#FF112240</color>
-    <color name="hp_leaf">#FF34D399</color>
-    <color name="hp_on_leaf">#FF042F2E</color>
-    <color name="hp_danger">#FFF87171</color>
-    <color name="hp_danger_tint">#FF2A0C0E</color>
-    <color name="ic_launcher_background">#FF070B14</color>
+    <color name="hp_ok">#FF1F7A50</color>
+    <color name="hp_ok_tint">#FF08251B</color>
+    <color name="hp_warn">#FFFFB020</color>
+    <color name="hp_warn_tint">#FFFFF4E0</color>
+    <color name="hp_bad">#FFFF7A88</color>
+    <color name="hp_bad_tint">#FFFBDDE2</color>
+    <color name="hp_tint">#FFFBDDE2</color>
+    <color name="hp_leaf">#FF1F7A50</color>
+    <color name="hp_on_leaf">#FF04271B</color>
+    <color name="hp_danger">#FFFF7A88</color>
+    <color name="hp_danger_tint">#FFFBDDE2</color>
+    <color name="ic_launcher_background">#FFF3F4F7</color>
+    <color name="hp_tile_bottom">#FFF3F4F7</color>
+    <color name="hp_hero_mid">#FFF7C9D1</color>
+    <color name="hp_red_glow">#B3FF1F3D</color>
+    <color name="hp_hatch">#07FFFFFF</color>
+    <color name="hp_ghost">#24FFFFFF</color>
+    <color name="hp_ghost_tile">#12FFFFFF</color>
+    <color name="hp_panel_hud">#E00C0C10</color>
+    <color name="hp_control_fill">#99101016</color>
+    <color name="hp_control_stroke">#73FFFFFF</color>
+    <color name="hp_pressed_fill">#4DFF1F3D</color>
 </resources>

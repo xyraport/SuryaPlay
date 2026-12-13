@@ -7,6 +7,7 @@
 // (on Horizon they become the module's memory; the game keeps them until UnloadModule).
 // Only success matters for the failures: the game checks IsSuccess only, so a failure code is a non-zero value under the ro module number 22.
 #include "hle.h"
+#include <stdbool.h>
 
 #define RO_FAIL ((Result)(22 | (1 << 9)))   // a failure under ro module 22
 #define RO_NOT_NRO ((Result)0x816)           // the SDK's result for an image without NRO0 (sdk+0x3471e8)
@@ -22,6 +23,23 @@ HLE_FORCE("_ZN2nn2ro12LookupSymbolEPmPKc", "look up a definition by name in the 
     return 0;
 }
 
+// The SDK's rtld lists are empty when the host loads the modules. Answer address lookups from the same module table the host uses to relocate them.
+// GRID (EGO engine) asks which loaded module contains an address to find its const data section; without this the lookup always fails and the game aborts.
+// Ported from upstream nxnative (SuryaPlay fork lacked it). SuryaPlay's module_t has size, not guest_size.
+HLE_FORCE("_ZN2nn2ro21GetModuleAddressRangeEPmS1_m", "find the loaded guest module containing an address", bool, h_ro_GetModuleAddressRange,
+          uintptr_t *out_base, size_t *out_size, uintptr_t address) {
+    module_t *m = NULL;
+    for (int i = 0; i < g_nmod; i++) {
+        const uint8_t *b = g_mod[i].base;
+        if ((const uint8_t *)address >= b && (const uint8_t *)address < b + g_mod[i].size) { m = &g_mod[i]; break; }
+        if (g_mod[i].patch_off < 0 && (const uint8_t *)address >= b + g_mod[i].patch_off && (const uint8_t *)address < b + g_mod[i].patch_off + g_mod[i].patch_len) { m = &g_mod[i]; break; }
+    }
+    LOG("[ro] GetModuleAddressRange addr=0x%lx found=%d base=0x%lx end=0x%lx", (unsigned long)address, m != NULL, m ? (unsigned long)m->base : 0UL, m ? (unsigned long)((uintptr_t)m->base + m->size) : 0UL);
+    if (!m || !m->loaded || address - (uintptr_t)m->base >= m->size) return false;
+    if (out_base) *out_base = (uintptr_t)m->base;
+    if (out_size) *out_size = (uintptr_t)m->base + m->size;  // game checks this as the range END, not a size (Android: target is an absolute host pointer)
+    return true;
+}
 // nn::ro::Module as the SDK fills it (LoadModuleInternal): +0 the module object (RoModule, inside the NRO on Horizon; the host's module_t here), +8 state (1 = loaded), +0x10 image, +0x18 buffer
 typedef struct { void *module; uint32_t state, pad; const void *image; void *buffer; } ro_module;
 static module_t *module_from(const ro_module *rm) {
@@ -108,3 +126,54 @@ HLE_FORCE("_ZN2nn2ro18RegisterModuleInfoEPNS0_16RegistrationInfoEPKv", "register
 }
 
 HLE_FORCE("_ZN2nn2ro20UnregisterModuleInfoEPNS0_16RegistrationInfoE", "NRRs are not registered", void, h_ro_UnregisterModuleInfo, void *info) { (void)info; }
+// nn::diag::ModuleInfo as used by GRID (SDK 15.x): 48 bytes per entry.
+// The game steps 0x30 per entry and reads the field at +0x08 (mBaseAddr),
+// passing it to GetReadOnlyDataSectionRange. Only +0x08 is load-bearing.
+typedef struct {
+    const char *mPath;      // +0x00
+    uint64_t mBaseAddr;     // +0x08
+    uint64_t mSize;         // +0x10
+    uint64_t _reserved[3];  // +0x18..+0x2F (zeroed)
+} diag_ModuleInfo;  // 48 bytes
+
+HLE_FORCE("_ZN2nn4diag40GetRequiredBufferSizeForGetAllModuleInfoEv", "buffer size for GetAllModuleInfo (one 48-byte ModuleInfo per loaded module)", uint64_t, h_diag_GetRequiredBufferSizeForGetAllModuleInfo, void) {
+    return (uint64_t)g_nmod * sizeof(diag_ModuleInfo);
+}
+
+HLE_FORCE("_ZN2nn4diag16GetAllModuleInfoEPPNS0_10ModuleInfoEPvm", "fill ModuleInfo array for loaded modules", int32_t, h_diag_GetAllModuleInfo,
+          diag_ModuleInfo **out, void *buffer, uint64_t bufferSize) {
+    uint64_t need = (uint64_t)g_nmod * sizeof(diag_ModuleInfo);
+    if (!out || !buffer || bufferSize < need) return 0;
+    diag_ModuleInfo *arr = (diag_ModuleInfo *)buffer;
+    int32_t n = 0;
+    for (int i = 0; i < g_nmod; i++) {
+        module_t *m = &g_mod[i];
+        if (!m->loaded) continue;
+        arr[n].mPath = m->name;
+        arr[n].mBaseAddr = (uint64_t)(uintptr_t)m->base;
+        arr[n].mSize = (uint64_t)m->size;
+        arr[n]._reserved[0] = 0;
+        arr[n]._reserved[1] = 0;
+        arr[n]._reserved[2] = 0;
+        n++;
+    }
+    *out = arr;
+    return n;
+}
+
+HLE_FORCE("_ZN2nn4diag27GetReadOnlyDataSectionRangeEPmS1_m", "return [start,end) of the .rodata section containing an address", bool, h_diag_GetReadOnlyDataSectionRange,
+          uintptr_t *out_base, uintptr_t *out_end, uintptr_t address) {
+    module_t *m = NULL;
+    for (int i = 0; i < g_nmod; i++) {
+        const uint8_t *b = g_mod[i].base;
+        if ((const uint8_t *)address >= b && (const uint8_t *)address < b + g_mod[i].size) { m = &g_mod[i]; break; }
+    }
+    if (!m || !m->loaded) return false;
+    if (address - (uintptr_t)m->base >= m->size) return false;
+    uintptr_t start = (uintptr_t)m->base + m->ro_off;
+    uintptr_t end = (uintptr_t)m->base + m->data_off;
+    if (start >= end) return false;
+    if (out_base) *out_base = start;
+    if (out_end) *out_end = end;
+    return true;
+}

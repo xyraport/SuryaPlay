@@ -9,6 +9,23 @@
 # Environment IOSOUT=dir: the same MSL also goes through dm/ios/tools/ios_metal.compile to produce an iphoneos metallib + reflection (chain_metal records the iOS compile convention)
 # Final summary: success / failure counts and the distribution of reasons; distribution of driver segment read offsets (those outside the range the replay layer can fill are listed separately)
 import inspect, os, re, sys, json, mmap, struct, hashlib, shutil, subprocess, tempfile, collections, threading, concurrent.futures as cf
+
+
+_pread_lock = threading.Lock()
+
+
+def _pread(fd, n, off):
+    '''os.pread, which Windows lacks: seek+read under a lock (threads may share one fd).'''
+    if hasattr(os, 'pread'):
+        return os.pread(fd, n, off)
+    with _pread_lock:
+        os.lseek(fd, off, os.SEEK_SET)
+        out = bytearray()
+        while len(out) < n:
+            chunk = os.read(fd, n - len(out))
+            if not chunk: break
+            out += chunk
+        return bytes(out)
 import dmsh_geometry, dmsh_atomic, dmsh_abi as abi   # abi: the driver segment layout and the binding kinds the host shares (dm/gfx/nvn/dmsh_abi.h)
 DM_ROOT = os.environ.get('DM_ROOT') or os.path.expanduser('~/dm-work')   # Workspace root (game files, build outputs and run artifacts are all under it)
 HOME = os.path.expanduser('~')
@@ -175,7 +192,7 @@ SSBO = {'vs': abi.C0_SSBO_VS, 'cs': abi.C0_SSBO_CS, 'gs': abi.C0_SSBO_GS, 'ps': 
 def record_index(path):   # → (an open descriptor, the offsets of the package's records and its end): record k is bytes offsets[k]..offsets[k + 1]
     # Scanned through a read-only mapping that is closed again, so no package stays in this process. Pokopia's ps_rdb.bin (4.25 GB) read and cut into its 105,118
     # records left the process at 8.7 GB, and each fork (every spirv-cross and Metal compile) then took 75 ms instead of 3 with the GIL held: one shader worker at a time (GitHub issue #1036)
-    fd = os.open(path, os.O_RDONLY); n = os.fstat(fd).st_size
+    fd = os.open(path, os.O_RDONLY | getattr(os, 'O_BINARY', 0)); n = os.fstat(fd).st_size
     if not n: return fd, [0]
     with mmap.mmap(fd, n, access=mmap.ACCESS_READ) as m: return fd, [x.start() for x in re.finditer(b'BTCDBTCD', m)] + [n]
 
@@ -186,7 +203,7 @@ def clone(src, dst):   # APFS copy-on-write, else a plain copy; the clonefile ca
 def atomic_json(path, value):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + '.tmp-' + str(os.getpid()) + '-' + str(threading.get_ident())
-    with open(tmp, 'w') as f: json.dump(value, f, ensure_ascii=False, indent=1)
+    with open(tmp, 'w', encoding='utf-8') as f: json.dump(value, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
 
 def source_without_rule_bodies():   # this file's code form (dmsh_chain.code_form): no comments, docstrings or formatting, and the rule functions' bodies blanked
@@ -1281,7 +1298,7 @@ def rec_of(key):   # → (package name, the shader's record), read from the pack
     name, k = loc[key]
     if name not in packs: packs[name] = record_index(os.path.join(dm_dir, name))
     fd, offs = packs[name]
-    return name, os.pread(fd, offs[k + 1] - offs[k], offs[k])
+    return name, _pread(fd, offs[k + 1] - offs[k], offs[k])
 for key in keys: digests[key] = shader_key(key, *rec_of(key))
 def plain_digest(k):   # a paired pixel shader's key, also when it is not built this time
     if k in digests: return digests[k]

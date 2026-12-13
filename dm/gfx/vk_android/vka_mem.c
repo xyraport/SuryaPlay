@@ -33,7 +33,7 @@
 #include <unistd.h>
 #include <time.h>
 
-typedef struct { uintptr_t lo, hi; VkDeviceMemory mem; VkBuffer buf; VkDeviceAddress bda; int refs; } seg_t;
+typedef struct { uintptr_t lo, hi; VkDeviceMemory mem; VkBuffer buf; VkDeviceAddress bda; int refs; int fd; void *mapped; void *ahb; } seg_t;   /* fd alias seg + ahb pool seg */
 static seg_t *g_sg; static int g_nsg, g_sgcap;   // sorted by lo, disjoint
 // Bumped (under g_rw for writing) whenever a segment comes or goes: the replay's per-thread lookup cache (vka_addr, vka_addr_run) holds while it stands
 static _Atomic uint64_t g_sg_gen = 1;
@@ -356,8 +356,11 @@ static int prot_known(prun *r, int *n, uintptr_t lo, uintptr_t hi) {   // 1 = th
 }
 
 // ---------- Placing and giving back ----------
+extern int fd_probe_result;
+static int fd_mode(void) { return !V.placed; }   /* fd mode */
 static VkBuffer seg_buffer(VkDeviceSize n) {
-    VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = n,
+    VkExternalMemoryBufferCreateInfo ei = {VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO, .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT};
+    VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .pNext = fd_mode() ? &ei : NULL, .size = n,
         .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                  VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
                  VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT | (V.bda ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0)};
@@ -397,17 +400,229 @@ static void prefault(uintptr_t lo, uintptr_t hi) {
 // Where a placement's time goes (logged every 256 placements): buffer and allocation, the protections read, the copy, the maps, the prefault, the protections put back
 static uint64_t g_ph[6], g_ph_n;
 static __thread uint64_t t_place_bytes, t_pend_ns;   // this thread's bytes placed and time in pend_wait (mtl_pool_add's attribution: other threads place while it waits)
+
+// AHB pool fallback (cara nx2android, MIT seedds; lihat THIRD_PARTY_NOTICES.md):
+// placed absen dan FD alias gagal/mati -> pool = AHardwareBuffer BLOB, fd dma-buf
+// lewat sendHandleToUnixSocket+recvmsg, mmap MAP_FIXED di alamat pool, AHB yang
+// sama di-import jadi VkBuffer. Self-check sekali di titik pool: CPU tulis pola
+// lewat mapping, GPU salin ke scratch, bandingkan, VRED. Gagal = AHB mati.
+#include <android/hardware_buffer.h>
+#include <sys/socket.h>
+int ahb_pool_result = -1;   // -1 belum dites, 1 jalan, 0 mati
+static int ahb_mode(void) { return !V.placed && 1 && ahb_pool_result != 0; }   /* ahb pool mode */
+static int ahb_fd_of(AHardwareBuffer *ahb) {
+    int sv[2], fds[16], nfd = -1;
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv)) return -1;
+    if (!AHardwareBuffer_sendHandleToUnixSocket(ahb, sv[0])) {
+        char data[256]; struct iovec io = {data, sizeof data};
+        char ctl[CMSG_SPACE(sizeof(int) * 16)]; struct msghdr msg = {0};
+        msg.msg_iov = &io; msg.msg_iovlen = 1; msg.msg_control = ctl; msg.msg_controllen = sizeof ctl;
+        ssize_t rr = recvmsg(sv[1], &msg, 0);
+        struct cmsghdr *c = rr > 0 ? CMSG_FIRSTHDR(&msg) : NULL;
+        if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) {
+            nfd = (int)((c->cmsg_len - CMSG_LEN(0)) / sizeof(int));
+            if (nfd > 16) nfd = 16;
+            memcpy(fds, CMSG_DATA(c), (size_t)nfd * sizeof(int));
+        }
+    }
+    close(sv[0]); close(sv[1]);
+    if (nfd < 1) return -1;
+    int pick = 0;
+    if (nfd > 1) {   // MediaTek: metadata di 0, dma-buf di 1; pilih yang namanya dmabuf/gralloc
+        pick = -1;
+        for (int i = 0; i < nfd && pick < 0; i++) {
+            char link[64], tgt[128] = ""; snprintf(link, sizeof link, "/proc/self/fd/%d", fds[i]);
+            ssize_t r = readlink(link, tgt, sizeof tgt - 1);
+            if (r > 0) { tgt[r] = 0; if (strstr(tgt, "dmabuf") || strstr(tgt, "gralloc")) pick = i; }
+        }
+        if (pick < 0) pick = 1;
+    }
+    int chosen = fds[pick];
+    for (int i = 0; i < nfd; i++) if (i != pick) close(fds[i]);
+    return chosen;
+}
+static AHardwareBuffer *ahb_alloc(VkDeviceSize n) {
+    AHardwareBuffer_Desc d = {.width = (uint32_t)n, .height = 1, .layers = 1,
+        .format = AHARDWAREBUFFER_FORMAT_BLOB,
+        .usage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN | AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER};
+    AHardwareBuffer *ahb = NULL;
+    return AHardwareBuffer_allocate(&d, &ahb) ? NULL : ahb;
+}
+// Import AHB jadi VkBuffer+memori dedicated; 0 gagal (buf/mem dibersihkan pemanggil bila terisi)
+static int ahb_import(AHardwareBuffer *ahb, VkDeviceSize n, VkBuffer *buf, VkDeviceMemory *mem) {
+    PFN_vkGetAndroidHardwareBufferPropertiesANDROID getp =
+        (PFN_vkGetAndroidHardwareBufferPropertiesANDROID)vk.vkGetDeviceProcAddr(V.dev, "vkGetAndroidHardwareBufferPropertiesANDROID");
+    if (!getp) return 0;
+    VkAndroidHardwareBufferPropertiesANDROID pr = {VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID};
+    if (getp(V.dev, ahb, &pr) || !pr.allocationSize) return 0;
+    VkExternalMemoryBufferCreateInfo ei = {VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
+        .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID};
+    VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .pNext = &ei, .size = n,
+        .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+                 VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT |
+                 VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT | (V.bda ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0)};
+    if (vk.vkCreateBuffer(V.dev, &bi, NULL, buf)) return 0;
+    VkMemoryRequirements mr; vk.vkGetBufferMemoryRequirements(V.dev, *buf, &mr);
+    uint32_t bits = pr.memoryTypeBits & mr.memoryTypeBits;
+    uint32_t mt = vka_mem_type(bits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
+    if (mt == UINT32_MAX) mt = vka_mem_type(bits, 0, 0);
+    if (mt == UINT32_MAX) return 0;
+    VkImportAndroidHardwareBufferInfoANDROID imp = {VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID, .buffer = ahb};
+    VkMemoryAllocateFlagsInfo af = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT};
+    VkMemoryDedicatedAllocateInfo ded = {VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, .pNext = V.bda ? &af : NULL, .buffer = *buf};
+    imp.pNext = &ded;
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = &imp,
+        .allocationSize = pr.allocationSize, .memoryTypeIndex = mt};
+    if (vk.vkAllocateMemory(V.dev, &ai, NULL, mem)) return 0;
+    return !vk.vkBindBufferMemory(V.dev, *buf, *mem, 0);
+}
+static int ahb_selfcheck(void) {   // di titik pool, VRED sampai ke log
+    const VkDeviceSize n = 64 << 10;
+    AHardwareBuffer *ahb = ahb_alloc(n);
+    VkBuffer buf = VK_NULL_HANDLE, sbuf = VK_NULL_HANDLE;
+    VkDeviceMemory mem = VK_NULL_HANDLE, smem = VK_NULL_HANDLE;
+    void *res = MAP_FAILED, *map = MAP_FAILED, *smap = NULL;
+    int fd = -1, ok = 0;
+    VkCommandPool cp = VK_NULL_HANDLE; VkFence fence = VK_NULL_HANDLE;
+    if (!ahb) { VRED("ahb pool selfcheck: allocate gagal"); goto out; }
+    fd = ahb_fd_of(ahb);
+    if (fd < 0) { VRED("ahb pool selfcheck: fd socket gagal errno=%d", errno); goto out; }
+    res = mmap(NULL, n, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (res == MAP_FAILED) { VRED("ahb pool selfcheck: reserve gagal errno=%d", errno); goto out; }
+    map = mmap(res, n, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0);
+    if (map != res) { VRED("ahb pool selfcheck: mmap MAP_FIXED gagal errno=%d", errno); goto out; }
+    if (!ahb_import(ahb, n, &buf, &mem)) { VRED("ahb pool selfcheck: import VkBuffer gagal"); goto out; }
+    volatile uint32_t *w = map;
+    for (uint32_t i = 0; i < n / 4; i++) w[i] = 0xA5B60000u ^ i;
+    __asm__ volatile("dsb ish" ::: "memory");
+    {   // scratch host-visible/coherent
+        VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = n,
+            .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+        if (vk.vkCreateBuffer(V.dev, &bi, NULL, &sbuf)) goto out;
+        VkMemoryRequirements mr; vk.vkGetBufferMemoryRequirements(V.dev, sbuf, &mr);
+        uint32_t mt = vka_mem_type(mr.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0);
+        if (mt == UINT32_MAX) goto out;
+        VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size, .memoryTypeIndex = mt};
+        if (vk.vkAllocateMemory(V.dev, &ai, NULL, &smem)) goto out;
+        if (vk.vkBindBufferMemory(V.dev, sbuf, smem, 0)) goto out;
+        if (vk.vkMapMemory(V.dev, smem, 0, VK_WHOLE_SIZE, 0, &smap)) goto out;
+        memset(smap, 0, n);
+        VkCommandPoolCreateInfo cpi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = V.qf};
+        if (vk.vkCreateCommandPool(V.dev, &cpi, NULL, &cp)) goto out;
+        VkCommandBuffer cb; VkCommandBufferAllocateInfo cba = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+            .commandPool = cp, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
+        if (vk.vkAllocateCommandBuffers(V.dev, &cba, &cb)) goto out;
+        VkCommandBufferBeginInfo cbb = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+        vk.vkBeginCommandBuffer(cb, &cbb);
+        VkBufferCopy bc = {0, 0, n};
+        vk.vkCmdCopyBuffer(cb, buf, sbuf, 1, &bc);
+        vk.vkEndCommandBuffer(cb);
+        VkFenceCreateInfo fci = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if (vk.vkCreateFence(V.dev, &fci, NULL, &fence)) goto out;
+        VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb};
+        pthread_mutex_lock(&V.qmu);
+        VkResult sr = vk.vkQueueSubmit(V.q, 1, &si, fence);
+        pthread_mutex_unlock(&V.qmu);
+        if (sr) { VRED("ahb pool selfcheck: submit r=%d", sr); goto out; }
+        if (vk.vkWaitForFences(V.dev, 1, &fence, VK_TRUE, 5000000000ull)) {
+            VRED("ahb pool selfcheck: fence timeout"); goto out; }
+        volatile uint32_t *s = smap; ok = 1;
+        for (uint32_t i = 0; i < n / 4; i++) if (s[i] != (0xA5B60000u ^ i)) { ok = 0; break; }
+        VRED("ahb pool selfcheck: CPU pola -> GPU salin scratch -> %s (first=%#x last=%#x)",
+             ok ? "cocok, AHB pool aktif" : "TIDAK cocok, AHB mati", s[0], s[n / 4 - 1]);
+    }
+out:
+    if (fence) vk.vkDestroyFence(V.dev, fence, NULL);
+    if (cp) vk.vkDestroyCommandPool(V.dev, cp, NULL);
+    if (smap) vk.vkUnmapMemory(V.dev, smem);
+    if (sbuf) vk.vkDestroyBuffer(V.dev, sbuf, NULL);
+    if (smem) vk.vkFreeMemory(V.dev, smem, NULL);
+    if (res != MAP_FAILED) munmap(res, n);
+    if (fd >= 0) close(fd);
+    if (buf) vk.vkDestroyBuffer(V.dev, buf, NULL);
+    if (mem) vk.vkFreeMemory(V.dev, mem, NULL);
+    if (ahb) AHardwareBuffer_release(ahb);
+    return ok;
+}
+static int ahb_place(uintptr_t lo, uintptr_t hi, seg_t *s) {   // 1 = terpasang; byte lama dipertahankan
+    VkDeviceSize n = hi - lo;
+    if (ahb_pool_result < 0) ahb_pool_result = ahb_selfcheck();
+    if (!ahb_pool_result) return 0;
+    AHardwareBuffer *ahb = ahb_alloc(n);
+    if (!ahb) { VRED("ahb pool %#lx+%#llx: allocate gagal", (unsigned long)lo, (unsigned long long)n); return 0; }
+    int fd = ahb_fd_of(ahb);
+    VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE;
+    if (fd < 0 || !ahb_import(ahb, n, &buf, &mem)) {
+        VRED("ahb pool %#lx+%#llx: fd/import gagal fd=%d errno=%d", (unsigned long)lo, (unsigned long long)n, fd, errno);
+        if (fd >= 0) close(fd);
+        if (buf) vk.vkDestroyBuffer(V.dev, buf, NULL);
+        if (mem) vk.vkFreeMemory(V.dev, mem, NULL);
+        AHardwareBuffer_release(ahb);
+        return 0;
+    }
+    nvn_dirty_hold((const void *)lo, n);
+    prun pr[MAXRUN]; int npr = prot_runs(lo, hi, pr, MAXRUN), exact = prot_known(pr, &npr, lo, hi);
+    uint8_t *tmp = malloc(n);
+    int ok = 0;
+    swap_begin(lo, hi);
+    prot_readonly(pr, npr);
+    if (tmp) {
+        copy_readable(tmp, lo, pr, npr);
+        void *q = mmap((void *)lo, n, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0);
+        if (q == (void *)lo) { memcpy((void *)lo, tmp, n); ok = 1; }
+        else {
+            VRED("ahb pool %#lx+%#llx: mmap MAP_FIXED gagal errno=%d", (unsigned long)lo, (unsigned long long)n, errno);
+            void *a = sw_mmap_fixed(lo, n);
+            if (a != MAP_FAILED) memcpy((void *)lo, tmp, n);
+        }
+    }
+    if (ok) prefault(lo, hi);
+    if (!ok) { for (int i = 0; i < npr; i++) if (pr[i].prot >= 0) sw_mprotect(pr[i].lo, pr[i].hi - pr[i].lo, pr[i].prot); }
+    else prot_apply(pr, npr);
+    swap_end_ok(ok && exact);
+    swap_end();
+    nvn_dirty_unhold();
+    free(tmp);
+    if (!ok) {
+        close(fd); vk.vkDestroyBuffer(V.dev, buf, NULL); vk.vkFreeMemory(V.dev, mem, NULL);
+        AHardwareBuffer_release(ahb);
+        return 0;
+    }
+    s->buf = buf; s->mem = mem; s->fd = fd; s->ahb = ahb;
+    if (V.bda) { VkBufferDeviceAddressInfo bai = {VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = s->buf}; s->bda = vk.vkGetBufferDeviceAddress(V.dev, &bai); }
+    if (!lock_whole()) pthread_rwlock_wrlock(&g_rw);
+    sg_insert(s);
+    g_placed_bytes += n; if (g_placed_bytes > g_placed_peak) g_placed_peak = g_placed_bytes; t_place_bytes += n;
+    if (!lock_whole()) pthread_rwlock_unlock(&g_rw);
+    vka_mem_grew(n);
+    VRED("ahb pool %#lx+%#llx terpasang", (unsigned long)lo, (unsigned long long)n);
+    return 1;
+}
+
 static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow) {
-    VkDeviceSize n = hi - lo; seg_t s = {lo, hi, .refs = 1}; VkResult r; uint64_t p0 = mono_ns(), p1, p2, p3, p4, p5;
+    if (ahb_mode()) { seg_t as = {lo, hi, .refs = 1, .fd = -1}; (void)grow; return ahb_place(lo, hi, &as); }   /* ahb pool place */
+    VkDeviceSize n = hi - lo; seg_t s = {lo, hi, .refs = 1, .fd = -1};   /* fd seg init */ VkResult r; uint64_t p0 = mono_ns(), p1, p2, p3, p4, p5;
     if (!(s.buf = seg_buffer(n))) { VRED("pool memory %#lx+%#llx: vkCreateBuffer failed", (unsigned long)lo, (unsigned long long)n); return 0; }
     VkMemoryRequirements mr; vk.vkGetBufferMemoryRequirements(V.dev, s.buf, &mr);
-    if (V.guest_type == UINT32_MAX || !(mr.memoryTypeBits >> V.guest_type & 1)) {
+    uint32_t mtype = V.guest_type;   /* fd type pick */
+    if (fd_mode() && (mtype == UINT32_MAX || !(mr.memoryTypeBits >> mtype & 1))) {
+        VkPhysicalDeviceMemoryProperties mp; vk.vkGetPhysicalDeviceMemoryProperties(V.pd, &mp);
+        const VkMemoryPropertyFlags hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        mtype = UINT32_MAX;
+        for (uint32_t i = 0; i < mp.memoryTypeCount; i++) if ((mr.memoryTypeBits & (1u << i)) && (mp.memoryTypes[i].propertyFlags & hv) == hv) mtype = i;
+    }
+    if (mtype == UINT32_MAX || !(mr.memoryTypeBits >> mtype & 1)) {
         VRED("pool memory %#lx+%#llx: the buffer takes types %#x, not the guest type %u", (unsigned long)lo, (unsigned long long)n, mr.memoryTypeBits, V.guest_type);
         vk.vkDestroyBuffer(V.dev, s.buf, NULL); return 0;
     }
-    if (mr.size > n && !V.placed_range) { if (grow) *grow = mr.size; vk.vkDestroyBuffer(V.dev, s.buf, NULL); return 0; }   // a whole-memory map would cover bytes past the range
+    if (mr.size > n && !V.placed_range && !fd_mode()) { if (grow) *grow = mr.size; vk.vkDestroyBuffer(V.dev, s.buf, NULL); return 0; }   /* fd grow ok */   // a whole-memory map would cover bytes past the range
     VkMemoryAllocateFlagsInfo af = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT};
-    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = V.bda ? &af : NULL, .allocationSize = mr.size, .memoryTypeIndex = V.guest_type};
+    VkMemoryDedicatedAllocateInfo ded = {VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, .pNext = V.bda ? &af : NULL, .buffer = s.buf};
+    VkExportMemoryAllocateInfo ex = {VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO, .pNext = &ded, .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT};
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = fd_mode() ? (void*)&ex : (V.bda ? (void*)&af : NULL), .allocationSize = mr.size, .memoryTypeIndex = mtype};   /* fd export alloc */
     if ((r = vk.vkAllocateMemory(V.dev, &ai, NULL, &s.mem))) {
         if (n <= V.max_alloc || !V.max_alloc) VRED("pool memory %#lx+%#llx: vkAllocateMemory %d (%.2f GiB placed so far)", (unsigned long)lo, (unsigned long long)n, r, g_placed_bytes / 1073741824.0);
         vk.vkDestroyBuffer(V.dev, s.buf, NULL); return 0;
@@ -423,6 +638,21 @@ static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow) {
     if (!vk.vkMapMemory(V.dev, s.mem, 0, VK_WHOLE_SIZE, 0, &p) && p) {
         copy_readable(p, lo, pr, npr);
         p3 = mono_ns(); g_ph[2] += p3 - p2; p2 = p3;
+        if (fd_mode()) {   /* fd alias swap */
+            s.mapped = p;
+            VkMemoryGetFdInfoKHR gi = {VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR, .memory = s.mem, .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT};
+            r = vk.vkGetMemoryFdKHR(V.dev, &gi, &s.fd);
+            void *q = NULL;
+            if (!r && s.fd >= 0) q = mmap((void *)lo, n, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, s.fd, 0);
+        if (q == (void *)lo) {   /* fd prefault: fault every page in before mprotect splits the alias (kgsl split bug) */
+            if (madvise(q, n, 22)) for (uintptr_t a = lo; a < lo + n; a += 4096) (void)*(volatile const uint8_t *)a;
+        }
+            if (q == (void *)lo) ok = 1;
+            else { VRED("fd alias swap failed r=%d fd=%d q=%p errno=%d", r, s.fd, q, errno);
+                void *a = sw_mmap_fixed(lo, n);
+                if (a != MAP_FAILED) memcpy((void *)lo, p, n);
+            }
+        } else {
         vk.vkUnmapMemory(V.dev, s.mem);
         VkMemoryMapPlacedInfoEXT pi = {VK_STRUCTURE_TYPE_MEMORY_MAP_PLACED_INFO_EXT, .pPlacedAddress = (void *)lo};
         VkMemoryMapInfoKHR mi = {VK_STRUCTURE_TYPE_MEMORY_MAP_INFO_KHR, .pNext = &pi, .flags = VK_MEMORY_MAP_PLACED_BIT_EXT, .memory = s.mem, .offset = 0, .size = V.placed_range ? n : VK_WHOLE_SIZE};
@@ -434,6 +664,7 @@ static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow) {
             void *a = sw_mmap_fixed(lo, n);
             if (a != MAP_FAILED && !vk.vkMapMemory(V.dev, s.mem, 0, VK_WHOLE_SIZE, 0, &p)) { memcpy((void *)lo, p, n); vk.vkUnmapMemory(V.dev, s.mem); }
         }
+        } /* fd alias swap close */
     }
     static int pf = -1; if (pf < 0) { const char *e = getenv("DM_VK_PREFAULT"); pf = !(e && !strcmp(e, "0")); if (!pf) VLOG("DM_VK_PREFAULT=0: placed maps are not faulted in (a diagnostic: DM_VK_NANSCAN's placed memory test shows whether the driver needs it)"); }
     p3 = mono_ns();
@@ -449,7 +680,7 @@ static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow) {
     g_ph[3] += p3 - p2; g_ph[4] += p4 - p3; g_ph[5] += p5 - p4;
     if (!(++g_ph_n & 255)) VLOG("placed memory: %llu placements: allocation %.0f ms, protections read %.0f ms (%.0f lines of /proc/self/maps a read), copy %.0f ms, maps %.0f ms, prefault %.0f ms, protections back %.0f ms",
                                (unsigned long long)g_ph_n, g_ph[0] / 1e6, g_ph[1] / 1e6, (double)g_maps_lines / g_ph_n, g_ph[2] / 1e6, g_ph[3] / 1e6, g_ph[4] / 1e6, g_ph[5] / 1e6);
-    if (!ok) { VRED("pool memory %#lx+%#llx: placed map %d at %p", (unsigned long)lo, (unsigned long long)n, r, p); vk.vkDestroyBuffer(V.dev, s.buf, NULL); vk.vkFreeMemory(V.dev, s.mem, NULL); return 0; }
+    if (!ok) { VRED("pool memory %#lx+%#llx: placed map %d at %p", (unsigned long)lo, (unsigned long long)n, r, p); if (s.fd >= 0) close(s.fd); if (s.mapped) vk.vkUnmapMemory(V.dev, s.mem); vk.vkDestroyBuffer(V.dev, s.buf, NULL); vk.vkFreeMemory(V.dev, s.mem, NULL); return 0; }   /* fd fail cleanup */
     if (V.bda) { VkBufferDeviceAddressInfo bai = {VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = s.buf}; s.bda = vk.vkGetBufferDeviceAddress(V.dev, &bai); }
     if (!lock_whole()) pthread_rwlock_wrlock(&g_rw);
     sg_insert(&s);
@@ -525,7 +756,8 @@ static void unplace(const seg_t *sp) {
                 if (o) memcpy(t + (a - s.lo), (const void *)a, 4096);
             }
         }
-    unmap_placed(s.mem);   // the CPU mapping only: the GPU's stays with the allocation
+    if (s.fd >= 0) { munmap((void *)s.lo, n); close(s.fd); if (s.mapped) vk.vkUnmapMemory(V.dev, s.mem); } else unmap_placed(s.mem);   /* fd unplace munmap */
+    /* ahb unplace release di akhir unplace */
     // DM_VK_UNPLACE_REMAP=1 (experiment, off): map the memory again where the driver likes, so that the address the driver keeps is outside the guest range, then move the
     // pages in before the free (no hole, if the driver's free takes down only its last map). Checked after the free: a range the free took down anyway is [RED]
     void *elsewhere = NULL;
@@ -725,7 +957,7 @@ static uint64_t part_gran(void) {
     if (v < 0) { int64_t m = VKA_ENV("DM_VK_PLACE_GRANULE_MB", 16); if (m < 1) m = 1; v = m << 20; uintptr_t al = pg_align(); v = (v + (int64_t)al - 1) & ~(int64_t)(al - 1); }
     return (uint64_t)v;
 }
-static int can_place(uint64_t size) { return size && vka_ok() && placed_on() && V.placed; }
+static int can_place(uint64_t size) { return size && vka_ok() && placed_on() && (V.placed || fd_mode() || ahb_mode()); }   /* fd can place + ahb can place */
 // Place [mem, mem+size) (page aligned out): its segments into *l (which may list some already: they take no second reference). Caller holds g_pl. *lg: the placed total
 // crossed a 256 MiB step since the last line (*tot). *mine: the bytes this call placed
 static int place_pool(uintptr_t mem, uint64_t size, seglist *l, int *lg, uint64_t *tot, uint64_t *mine_out) {
@@ -769,7 +1001,7 @@ void mtl_pool_add(const void *mem, uint64_t size) {
         return;
     }
     VkDeviceAddress bda = 0; vka_addr((uintptr_t)mem, 1, NULL, NULL, &bda);
-    if (!placed) { static _Atomic int nred; if (size && atomic_fetch_add(&nred, 1) < 8) VRED("memory pool %p+%#llx is not in placed memory: the GPU does not see it", mem, (unsigned long long)size); }
+    if (!placed) { void ahb_probe_now(void); { extern int placed_probe_result, fd_probe_result; VRED("placed probe result %d fd probe result %d", placed_probe_result, fd_probe_result); } VRED("ahb probe: call site"); ahb_probe_now(); VRED("ahb probe: call returned"); /*// ahb call site */ static _Atomic int nred; if (size && atomic_fetch_add(&nred, 1) < 8) VRED("memory pool %p+%#llx is not in placed memory: the GPU does not see it", mem, (unsigned long long)size); }
     else if (first) VLOG("memory pool %p+%#llx placed at device address %#llx (%.1f ms)", mem, (unsigned long long)size, (unsigned long long)bda, (mono_ns() - t0) / 1e6);
     if (lg) placed_line(tot);
 }
@@ -840,7 +1072,7 @@ void mtl_pool_need(const void *addr, uint64_t len, const char *why) {
         pthread_cond_broadcast(&g_lzcv);
         static int nlog; int first = nlog++ < 8 || (whole && pe.pbytes);
         pthread_mutex_unlock(&g_pmu);
-        if (!placed) { static _Atomic int nred; if (atomic_fetch_add(&nred, 1) < 8) VRED("memory pool %#lx+%#llx is not in placed memory: the GPU does not see it", (unsigned long)pe.mem, (unsigned long long)pe.size); }
+        if (!placed) { void ahb_probe_now(void); VRED("ahb probe: lazy call site"); ahb_probe_now(); static _Atomic int nred; if (atomic_fetch_add(&nred, 1) < 8) VRED("memory pool %#lx+%#llx is not in placed memory: the GPU does not see it", (unsigned long)pe.mem, (unsigned long long)pe.size); } /*// ahb lazy call */
         else if (whole && pe.pbytes) VLOG("memory pool %#lx+%#llx placed whole after %u parts (%.0f MiB) when the GPU was given %#lx+%#lx (%s; %.1f ms): ranges across the parts' ends lie in two segments",
                                          (unsigned long)pe.mem, (unsigned long long)pe.size, nparts, pe.pbytes / 1048576.0, (unsigned long)a, (unsigned long)(e - a), why, (mono_ns() - t0) / 1e6);
         else if (whole && first) VLOG("memory pool %#lx+%#llx placed when the GPU was given %#lx+%#lx (%s; %.1f ms)", (unsigned long)pe.mem, (unsigned long long)pe.size, (unsigned long)a, (unsigned long)(e - a), why, (mono_ns() - t0) / 1e6);

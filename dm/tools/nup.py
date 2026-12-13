@@ -16,7 +16,7 @@ romfs.py's Path / open / os / mmap take these paths as they take paths inside a 
 
 Usage: nup.py <file>.nup [packages | ls [<name>] | cat <name> | verify [<name>]]   (exit 1 on a bad file; <name> is a selector with a path)
 """
-import builtins, errno, functools, hashlib, io, os, re, stat as _stat, struct, sys, tempfile
+import builtins, errno, functools, hashlib, io, os, re, stat as _stat, struct, sys, tempfile, threading
 
 MAGIC, TOC_MAGIC = b'NUP\x01', b'TOC\x01'
 SB = struct.Struct('<4sHHQQ32sQQII16s32s')     # superblock, 0x80 bytes (SPEC §2)
@@ -30,6 +30,23 @@ KINDS = {BASE: 'base', UPDATE: 'update', ADDON: 'addon', 3: 'addon_update', 4: '
 RAW, ZSTD = 0, 1
 SMALL = 64 << 20   # a zstd file up to this size is decompressed into memory at its first read; a larger one is streamed
 SELECTOR = re.compile(r'(base|update/[0-9]+|addon/[0-9a-fA-F]{16})(?:/(.*))?', re.S)
+
+
+_pread_lock = threading.Lock()
+
+
+def _pread(fd, n, off):
+    '''os.pread, which Windows lacks: seek+read under a lock (threads may share one fd).'''
+    if hasattr(os, 'pread'):
+        return os.pread(fd, n, off)
+    with _pread_lock:
+        os.lseek(fd, off, os.SEEK_SET)
+        out = bytearray()
+        while len(out) < n:
+            chunk = os.read(fd, n - len(out))
+            if not chunk: break
+            out += chunk
+        return bytes(out)
 
 
 class Error(ValueError): pass
@@ -275,7 +292,7 @@ class Nup:
 class _Raw(io.RawIOBase):
     """A file's bytes as a slice of the .nup (codec 0); fileno() is the .nup's descriptor and the slice is in regions"""
     def __init__(self, path, start, length, regions=None):
-        self.fd = os.open(path, os.O_RDONLY)
+        self.fd = os.open(path, os.O_RDONLY | getattr(os, 'O_BINARY', 0))
         self.start, self.length, self.pos, self.regions = start, length, 0, regions
         if regions is not None: regions[self.fd] = (start, length)
     def readable(self): return True
@@ -288,11 +305,11 @@ class _Raw(io.RawIOBase):
         self.pos = pos; return pos
     def readinto(self, buffer):
         size = min(len(buffer), max(0, self.length - self.pos))
-        data = os.pread(self.fd, size, self.start + self.pos) if size else b''
+        data = _pread(self.fd, size, self.start + self.pos) if size else b''
         buffer[:len(data)] = data; self.pos += len(data)
         return len(data)
     def readall(self):
-        data = os.pread(self.fd, max(0, self.length - self.pos), self.start + self.pos) if self.pos < self.length else b''
+        data = _pread(self.fd, max(0, self.length - self.pos), self.start + self.pos) if self.pos < self.length else b''
         self.pos += len(data); return data
     def close(self):
         if not self.closed:
@@ -325,7 +342,7 @@ class _Zstd(io.RawIOBase):
     def readinto(self, buffer):
         want = min(len(buffer), max(0, self.length - self.pos))
         if not want: return 0
-        if self.tmp is not None: data = os.pread(self.tmp.fileno(), want, self.pos)
+        if self.tmp is not None: data = _pread(self.tmp.fileno(), want, self.pos)
         elif self.length <= SMALL:
             if self.data is None: self._load()
             data = self.data[self.pos:self.pos + want]
@@ -380,7 +397,7 @@ def split(path):
     """(the .nup file's path, the rest) of `<file>.nup:<rest>`, split at the last '.nup:', or None for any other path"""
     p = os.fsdecode(path)
     i = p.rfind('.nup:')
-    return (p[:i + 4], p[i + 5:].strip('/')) if i >= 0 else None
+    return (p[:i + 4], p[i + 5:].replace('\\', '/').strip('/')) if i >= 0 else None
 
 
 def is_nup(path):

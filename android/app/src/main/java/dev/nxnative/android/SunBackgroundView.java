@@ -1,87 +1,82 @@
 package dev.nxnative.android;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
+
 import android.graphics.Canvas;
+
 import android.graphics.Paint;
+
 import android.graphics.RadialGradient;
+
 import android.graphics.Shader;
-import android.os.SystemClock;
+
 import android.view.View;
 
 /**
- * SuryaPlay v2 background motif, drawn in code over the page gradient: one soft gold sun glow in the top-right
- * corner, a thin maroon horizon arc low on the screen, and a few faint concentric rings around the glow.
- * Static (no drift, no per-frame allocation), so it costs nothing while scrolling; a tap pulses a ring out
- * from the glow once ({@link #pulseAt}). The geometry constants live in SunGrid.
+ * Latar SuryaPlay gaya gaming hitam-merah (brief UI): warna dasar gelap, garis diagonal tipis (hatch)
+ * dan glow merah elips di pojok kanan atas. Menggantikan motif matahari emas lama.
+ * Statis, tanpa alokasi per frame selain shader glow saat ukuran berubah.
  */
+
 public final class SunBackgroundView extends View {
-    private static final long PULSE_MS = 420;
-    private static final int GOLD = 0xFFE3B341;
-    private static final int MAROON = 0xFF8B1E3F;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
     private final float density;
-    private long pulseAtMs;   // uptime of the last pulse, 0 = none
 
     public SunBackgroundView(Context c) {
+
         super(c);
+
         density = getResources().getDisplayMetrics().density;
+
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+
     }
 
-    /** Kept for the activity's onResume/onPause calls; the v2 motif is static, so there is nothing to start. */
+    /** API lama untuk onResume/onPause: motif statis, tidak ada yang dijalankan */
+
     public void setRunning(boolean on) {}
 
-    /** A tap anywhere pulses one ring out of the sun glow. Always returns true (the tap is never consumed). */
-    public boolean pulseAt(float x, float y) {
-        pulseAtMs = SystemClock.uptimeMillis();
-        invalidate();
-        if (ValueAnimator.areAnimatorsEnabled()) postInvalidateDelayed(PULSE_MS);
-        return true;
-    }
+    /** API lama untuk ketukan: tidak mengonsumsi sentuhan */
+
+    public boolean pulseAt(float x, float y) { return true; }
 
     @Override protected void onDraw(Canvas canvas) {
-        int w = getWidth(), h = getHeight();
-        if (w == 0 || h == 0) return;
-        float cx = w - SunGrid.GLOW_INSET_DP * density;
-        float cy = SunGrid.GLOW_TOP_DP * density;
-        float r = SunGrid.GLOW_RADIUS_DP * density;
 
-        // The glow: gold fading to transparent.
+        int w = getWidth(), h = getHeight();
+
+        if (w == 0 || h == 0) return;
+
+        // Glow merah elips di pojok kanan atas: jari-jari horizontal 90% lebar, vertikal 40% tinggi
+        canvas.save();
+
+        canvas.translate(w, 0);
+
+        canvas.scale(1f, (h * 0.40f) / Math.max(1f, w * 0.90f));
+
         paint.setStyle(Paint.Style.FILL);
-        paint.setShader(new RadialGradient(cx, cy, r,
-                new int[] {0x2EE3B341, 0x14E3B341, 0x00E3B341},
-                new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(cx, cy, r, paint);
+
+        paint.setShader(new RadialGradient(0, 0, w * 0.90f,
+                new int[] {0x47FF1F3D, 0x00FF1F3D}, new float[] {0f, 1f}, Shader.TileMode.CLAMP));
+
+        canvas.drawCircle(0, 0, w * 0.90f, paint);
+
+        canvas.restore();
+
         paint.setShader(null);
 
-        // The sun disc itself, small and solid, with two faint rings.
-        paint.setColor(GOLD);
-        paint.setAlpha(46);
-        canvas.drawCircle(cx, cy, SunGrid.DISC_DP * density, paint);
+        // Garis diagonal 135 derajat, 1px tiap 9dp, putih 3%
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(Math.max(1f, density));
-        for (int k = 1; k <= 2; k++) {
-            paint.setAlpha(34 - k * 10);
-            canvas.drawCircle(cx, cy, (SunGrid.DISC_DP + k * SunGrid.RING_STEP_DP) * density, paint);
-        }
 
-        // A pulse ring expanding from the disc, once.
-        long age = pulseAtMs == 0 ? PULSE_MS : SystemClock.uptimeMillis() - pulseAtMs;
-        if (age < PULSE_MS && ValueAnimator.areAnimatorsEnabled()) {
-            float t = age / (float) PULSE_MS;
-            paint.setColor(GOLD);
-            paint.setAlpha(Math.round(70 * (1f - t)));
-            canvas.drawCircle(cx, cy, (SunGrid.DISC_DP + t * SunGrid.PULSE_TRAVEL_DP) * density, paint);
-            postInvalidateDelayed(16);
-        }
+        paint.setStrokeWidth(1f);
 
-        // The horizon: one wide maroon arc near the bottom, very faint.
-        paint.setColor(MAROON);
-        paint.setAlpha(40);
-        float arcR = w * SunGrid.ARC_RADIUS_W;
-        canvas.drawCircle(w / 2f, h + arcR - SunGrid.ARC_LIFT_DP * density, arcR, paint);
-        paint.setAlpha(255);
+        paint.setColor(0x07FFFFFF);
+
+        float step = 9f * density;
+
+        for (float x = -h; x < w; x += step) canvas.drawLine(x, h, x + h, 0, paint);
+
     }
+
 }

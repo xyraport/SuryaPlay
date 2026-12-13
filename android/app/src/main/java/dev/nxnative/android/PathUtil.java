@@ -1,6 +1,9 @@
 package dev.nxnative.android;
 
+import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.MediaStore;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 
@@ -30,6 +33,43 @@ final class PathUtil {
             return null;
         }
         return idToPath(id);
+    }
+
+    /* SAVE24: Downloads/Recent give msf:<number> (a MediaStore id), which idToPath cannot turn into a path: resolve it through MediaStore */
+    static String treeToPath(Context c, Uri tree) {
+        String p = treeToPath(tree);
+        return p != null ? p : mediaPath(c, tree, true);
+    }
+
+    static String documentToPath(Context c, Uri doc) {
+        String p = documentToPath(doc);
+        return p != null ? p : mediaPath(c, doc, false);
+    }
+
+    private static String mediaPath(Context c, Uri uri, boolean tree) {
+        if (c == null || uri == null) return null;
+        String id;
+        try {
+            id = tree ? DocumentsContract.getTreeDocumentId(uri) : DocumentsContract.getDocumentId(uri);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        if (id == null || !(id.startsWith("msf:") || id.startsWith("document:"))) return null;
+        String num = id.substring(id.indexOf(':') + 1);
+        if (!num.matches("\\d+")) return null;
+        String[] cols = { MediaStore.Files.FileColumns.DATA, MediaStore.Files.FileColumns.RELATIVE_PATH, MediaStore.Files.FileColumns.DISPLAY_NAME };
+        try (Cursor cur = c.getContentResolver().query(MediaStore.Files.getContentUri("external"), cols,
+                MediaStore.Files.FileColumns._ID + "=?", new String[] { num }, null)) {
+            if (cur != null && cur.moveToFirst()) {
+                String data = cur.getString(0);
+                if (data != null && !data.isEmpty()) return data;
+                String rel = cur.getString(1), name = cur.getString(2);
+                if (rel != null && name != null) return new File(Environment.getExternalStorageDirectory(), rel + "/" + name).getPath();
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return null;
     }
 
     private static String idToPath(String id) {

@@ -106,9 +106,19 @@ int vka_fmt_of(int nf, vka_fmt *o) {
     }
     return fmt_of_slow(nf, o);
 }
+static int force_no_bcn(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_VK_FORCE_NO_BCN"); v = e && atoi(e); } return v; }   // restart only: formats are memoized
+static int force_no_d24s8(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_VK_FORCE_NO_D24S8"); v = e && atoi(e); } return v; }
+
 static int fmt_of_slow(int nf, vka_fmt *o) {
     fmt_ent e = fmt_ent_of(nf); int bw, bh, bpb = nvn_fmt_bpb(nf, &bw, &bh);
-    if (e.vk == VK_FORMAT_D24_UNORM_S8_UINT && !(feats(e.vk) & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) e.vk = VK_FORMAT_D32_SFLOAT_S8_UINT;
+    if (force_no_bcn() && e.vk >= VK_FORMAT_BC1_RGB_UNORM_BLOCK && e.vk <= VK_FORMAT_BC7_SRGB_BLOCK) {
+        VRED_ONCE("DM_VK_FORCE_NO_BCN: BCn format %d refused, as on a device without BCn (no CPU decode)", e.vk);
+        return 0;
+    }
+    if (e.vk == VK_FORMAT_D24_UNORM_S8_UINT && (force_no_d24s8() || !(feats(e.vk) & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))) {
+        if (force_no_d24s8()) VRED_ONCE("DM_VK_FORCE_NO_D24S8: D24S8 treated as unsupported, using D32S8");
+        e.vk = VK_FORMAT_D32_SFLOAT_S8_UINT;
+    }
     if (e.vk == VK_FORMAT_X8_D24_UNORM_PACK32 && !(feats(e.vk) & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) e.vk = VK_FORMAT_D32_SFLOAT;
     if (e.vk == VK_FORMAT_UNDEFINED || !bpb || !(feats(e.vk) & (VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))) {
         static uint64_t logged[4]; unsigned b = (unsigned)nf & 255;
@@ -521,7 +531,7 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     // A 3D texture is drawn into slice by slice (NVN render target views of its slices, or all of them layered): 2D / 2D-array views of slices need this (Vulkan 1.1 maintenance1)
     if (is3d && (u & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) fl |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
     // Zero-shared images (below): a large GPU-content image the caller makes (g_zwant: vka_tex_get, its content ST_ZERO) is made to alias the zeroed memory of its create info
-    int zs = g_zwant && VKA_ENV("DM_VK_ZSHARE", 1) && vkz_candidate(t->L.size, (uint64_t)(VKA_ENVF("DM_VK_ZSHARE_MB", 4.0) * 1048576.0), res, im->samples, is3d, compressed(f),
+    int zs = g_zwant && VKA_ENV("DM_VK_ZSHARE", 0) /* GBGFX1 zero-shared off by default: own memory, no alias flicker */ && vkz_candidate(t->L.size, (uint64_t)(VKA_ENVF("DM_VK_ZSHARE_MB", 4.0) * 1048576.0), res, im->samples, is3d, compressed(f),
                                                                     (d->flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET | NVN_TEXTURE_FLAGS_DISPLAY)) != 0);
     if (zs) fl |= VK_IMAGE_CREATE_ALIAS_BIT;
     VkImageType it = is3d ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
@@ -1647,7 +1657,7 @@ static void bindless_init(void) {
     enum { RESERVE = 5 * DMSH_VK_STAGE_BINDINGS };
 #define HEAD(lim) ((lim) > 2 * RESERVE ? (lim) - RESERVE : (lim) / 2)
     g_ntex_slots = MIN(1u << 20, HEAD(MIN(p12.maxDescriptorSetUpdateAfterBindSampledImages, p12.maxPerStageDescriptorUpdateAfterBindSampledImages)));
-    g_nsamp_slots = MIN(4096u, HEAD(MIN(p12.maxDescriptorSetUpdateAfterBindSamplers, p12.maxPerStageDescriptorUpdateAfterBindSamplers)));
+    g_nsamp_slots = MIN(8192u, HEAD(MIN(p12.maxDescriptorSetUpdateAfterBindSamplers, p12.maxPerStageDescriptorUpdateAfterBindSamplers)));
     g_nimg_slots = MIN(1u << 16, HEAD(MIN(p12.maxDescriptorSetUpdateAfterBindStorageImages, p12.maxPerStageDescriptorUpdateAfterBindStorageImages)));
 #undef HEAD
 #undef MIN
@@ -1679,7 +1689,8 @@ static void treg(int id, const tex_t *t, const view_t *v, int img) {
     if (id < 0 || id >= (1 << 20)) return;
     pthread_mutex_lock(&g_tmu);
     if (id >= g_ntreg) { int n = g_ntreg ? g_ntreg : 1024; while (n <= id) n *= 2; g_treg = realloc(g_treg, (size_t)n * sizeof *g_treg); memset(g_treg + g_ntreg, 0, (size_t)(n - g_ntreg) * sizeof *g_treg); g_ntreg = n; }
-    treg_ent *e = &g_treg[id]; e->t = *t; e->has_v = v != NULL; if (v) e->v = *v; e->img = (uint8_t)img; e->pgen = nvn_pool_live(t->pool, NULL, NULL);
+    treg_ent *e = &g_treg[id]; e->t = *t;
+    if (id >= 240 && id <= 320) VLOG("diag treg GRID: id %d serial %llu target %d format %#x %ux%ux%u img %d", id, (unsigned long long)t->serial, t->d.target, t->d.format, t->d.width, t->d.height, t->d.depth, img); e->has_v = v != NULL; if (v) e->v = *v; e->img = (uint8_t)img; e->pgen = nvn_pool_live(t->pool, NULL, NULL);
     dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, id);
     if (!g_tver) g_tver = calloc(1 << 20, sizeof *g_tver);
     if (g_tver) atomic_fetch_add_explicit(&g_tver[id], 1, memory_order_release);
@@ -1756,7 +1767,7 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
     int tgt = v && v->set_target ? v->target : e->t.d.target;
     VkComponentMapping m = {0};
     if (storage) nl = 1;
-    else if (v && v->set_swizzle) m = (VkComponentMapping){swz1(v->swz[0]), swz1(v->swz[1]), swz1(v->swz[2]), swz1(v->swz[3])};
+    else if (v && v->set_swizzle && !(v->swz[0] == 2 && v->swz[1] == 3 && v->swz[2] == 4 && v->swz[3] == 5 && e->t.set_swz)) m = (VkComponentMapping){swz1(v->swz[0]), swz1(v->swz[1]), swz1(v->swz[2]), swz1(v->swz[3])}; /* GBGFX1 builder swizzle wins over identity view */
     else if (e->t.set_swz) m = (VkComponentMapping){swz1(e->t.swz & 7), swz1(e->t.swz >> 3 & 7), swz1(e->t.swz >> 6 & 7), swz1(e->t.swz >> 9 & 7)};
     else { int fmt = v && v->set_format ? v->format : e->t.d.format; if (fmt == 0x37 || fmt == 0x6D || fmt == 0x6E || fmt == 0x6F || fmt == 0x70 || (fmt >= 0x71 && fmt <= 0x78) || fmt == 0x99 || fmt == 0x9B) m.a = VK_COMPONENT_SWIZZLE_ONE; }
     VkImageViewType vt = vt_want >= 0 ? (VkImageViewType)vt_want : view_type(tgt, na);
@@ -2113,6 +2124,14 @@ static void tbuf_drop_locked(int k) {   // caller holds g_tmu: the view in slot 
 static void tbuf_drop_serial_locked(uint64_t serial) {   // caller holds g_tmu: drop every cached view of this texture serial (its object was finalized)
     for (int i = 0; i < TBUF_N; i++) if (g_tbuf[i].view && g_tbuf[i].serial == serial) tbuf_drop_locked(i);
 }
+void vka_tex_trim(void) {   // onTrimMemory: the texel buffer view cache goes (views are re-made on demand); live images are the game's, they stay
+    int n = 0;
+    pthread_mutex_lock(&g_tmu);
+    for (int i = 0; i < TBUF_N; i++) if (g_tbuf[i].view) { tbuf_drop_locked(i); n++; }
+    pthread_mutex_unlock(&g_tmu);
+    int img_n; uint64_t gw; uint64_t img = vka_tex_mem(&img_n, &gw);
+    VLOG("ctl: trim: %d texel buffer views dropped; images %.0f MB (%d) stay (no texture LRU to evict)", n, img / 1e6, img_n);
+}
 VkBufferView vka_tex_id_tbuf_view(int id, int storage) {
     pthread_mutex_lock(&g_tmu);
     if (id <= 0 || id >= g_ntreg || !g_treg[id].t.serial) { pthread_mutex_unlock(&g_tmu); VRED_ONCE("buffer texture id %d is not registered (id out of range or no serial, %d registered): bound as null", id, g_ntreg); return VK_NULL_HANDLE; }
@@ -2139,7 +2158,7 @@ VkBufferView vka_tex_id_tbuf_view(int id, int storage) {
     // the game's buffer); the copy is taken when the texture is bound, so it holds the guest data as of that draw. The view is not cached: scratch retires at the
     // submission's fence, so the view is destroyed with it.
     VkDeviceSize align = V.props.limits.minTexelBufferOffsetAlignment;
-    int misaligned = (align > 1 && (off % align));
+    extern int fd_probe_result; int misaligned = (align > 1 && (off % align)) || (!V.placed);   /* fd texel scratch */
     if (misaligned) {
         VRED_ONCE("buffer texture serial %llu: its storage at offset %#llx is not %llu-byte aligned for a texel buffer (minTexelBufferOffsetAlignment): copying to scratch",
                   (unsigned long long)t.serial, (unsigned long long)off, (unsigned long long)align);

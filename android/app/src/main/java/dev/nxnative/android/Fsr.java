@@ -23,7 +23,7 @@ final class Fsr {
     /** RCAS sharpness in stops: 0 is the strongest, each stop halves it (AMD's default 0.25) */
     static final float[] SHARPS = {0f, 0.25f, 0.5f, 1f};
 
-    static boolean on(Context c) { return Prefs.of(c).getBoolean("fsr", false); }
+    static boolean on(Context c) { return Prefs.of(c).contains("fsr") ? Prefs.of(c).getBoolean("fsr", false) : Preset.fsrDefault(c); }   // never toggled: the preset decides (High = off, as before)
     static float sharp(Context c) { return Prefs.of(c).getFloat("fsr_sharp", 0.25f); }
 
     /** The host's switches for a run (env.txt lines come after these and win) */

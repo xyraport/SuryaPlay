@@ -350,6 +350,11 @@ final class SaveStore {
         Map<String, File> parts = parts(save);
         if (!save.isDirectory() && !parts.containsKey(DEVICE)) throw new IOException("there is no save folder at " + save);
         if (!save.isDirectory()) parts.remove(MAIN);
+        /* SAVE24: the host mounts <save>.work and swaps it in on Commit; progress not yet committed lives there while main is still empty */
+        File work24 = new File(save.getPath() + ".work");
+        if (!hasFiles(save) && hasFiles(work24)) parts.put(MAIN, work24);
+        File dwork24 = new File(device(save).getPath() + ".work");
+        if (!hasFiles(device(save)) && hasFiles(dwork24)) parts.put(DEVICE, dwork24);
         if (!backups.isDirectory() && !backups.mkdirs()) throw new IOException("cannot create " + backups);
         for (File p : parts.values()) if (inside(backups, p) || inside(p, backups)) throw new IOException("the backups folder " + backups + " and the save folder " + p + " overlap");
         cleanStale(backups, System.currentTimeMillis());
@@ -379,6 +384,14 @@ final class SaveStore {
         Manifest manifest;   // main/…, device/…
     }
 
+    /** SAVE24: the folder holds only main/ (and maybe device/): a backup layout without its manifest */
+    private static boolean onlyParts24(File from) {
+        String[] l = from.list();
+        if (l == null || l.length == 0) return false;
+        for (String n : l) if (!n.equals(MAIN) && !n.equals(DEVICE)) return false;
+        return true;
+    }
+
     static Source source(File from) throws IOException {
         Source s = new Source();
         File mf = new File(from.getParentFile(), from.getName() + MANIFEST);
@@ -396,8 +409,16 @@ final class SaveStore {
             }
             return s;
         }
-        s.parts.put(MAIN, from);
-        if (device(from).isDirectory()) s.parts.put(DEVICE, device(from));
+        /* SAVE24: a backup folder copied by hand (main/ and device/ inside, no manifest) is that layout, not a save holding a main folder */
+        File main24 = new File(from, MAIN), dev24 = new File(from, DEVICE);
+        boolean layout24 = main24.isDirectory() && (dev24.isDirectory() || onlyParts24(from));
+        if (layout24) {
+            s.parts.put(MAIN, main24);
+            if (dev24.isDirectory()) s.parts.put(DEVICE, dev24);
+        } else {
+            s.parts.put(MAIN, from);
+            if (device(from).isDirectory()) s.parts.put(DEVICE, device(from));
+        }
         s.manifest = scanParts(s.parts);
         return s;
     }
@@ -460,7 +481,12 @@ final class SaveStore {
             writeSynced(setFile(save), set.toString().getBytes(StandardCharsets.UTF_8));
             for (Map.Entry<File, File> e : pairs.entrySet()) writeSynced(marker(e.getKey(), 1), e.getValue().getAbsolutePath().getBytes(StandardCharsets.UTF_8));
             if (!setFile(save).delete()) throw new IOException("cannot remove " + setFile(save));
-            for (Map.Entry<File, File> e : pairs.entrySet()) { apply(e.getValue(), e.getKey(), true); deleteTree(e.getValue()); }
+            for (Map.Entry<File, File> e : pairs.entrySet()) {
+                apply(e.getValue(), e.getKey(), true);
+                deleteTree(e.getValue());
+                /* SAVE24: the stale transactional .work (pre-restore state) must go, or the host mounts it over the restored save and commits it back */
+                for (String x24 : new String[] {".work", ".new", ".re"}) deleteTree(new File(e.getKey().getPath() + x24));
+            }
             Map<String, File> now = new LinkedHashMap<>();
             for (String p : r.parts) now.put(p, p.equals(MAIN) ? save : device(save));
             r.now = scanParts(now);

@@ -18,6 +18,7 @@ import stat as _stat
 import struct
 import sys
 from types import SimpleNamespace
+import threading as _threading
 sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import nup as _nup
 from typing import TYPE_CHECKING
@@ -25,6 +26,23 @@ from typing import TYPE_CHECKING
 HEAD = struct.Struct('<8sQQQ')
 ENT = struct.Struct('<QQIHBB')
 MAGIC = b'DMROMFS1'
+
+
+_pread_lock = _threading.Lock()
+
+
+def _pread(fd, n, off):
+    '''os.pread, which Windows lacks: seek+read under a lock (threads may share one fd).'''
+    if hasattr(_os, 'pread'):
+        return _os.pread(fd, n, off)
+    with _pread_lock:
+        _os.lseek(fd, off, _os.SEEK_SET)
+        out = bytearray()
+        while len(out) < n:
+            chunk = _os.read(fd, n - len(out))
+            if not chunk: break
+            out += chunk
+        return bytes(out)
 
 
 class Image:
@@ -137,7 +155,7 @@ _fd_ranges = {}
 
 class _File(io.RawIOBase):
     def __init__(self, image, k):
-        self.fd = _os.open(image.path, _os.O_RDONLY)
+        self.fd = _os.open(image.path, _os.O_RDONLY | getattr(_os, 'O_BINARY', 0))
         self.start, self.length = image.entry(k)[:2]
         self.pos = 0
         _fd_ranges[self.fd] = (self.start, self.length)
@@ -151,7 +169,7 @@ class _File(io.RawIOBase):
         self.pos = pos; return pos
     def readinto(self, buffer):
         size = min(len(buffer), max(0, self.length - self.pos))
-        data = _os.pread(self.fd, size, self.start + self.pos)
+        data = _pread(self.fd, size, self.start + self.pos)
         buffer[:len(data)] = data; self.pos += len(data)
         return len(data)
     def close(self):

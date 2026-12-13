@@ -48,15 +48,15 @@ final class Ui {
     static final int GAP = 12, SECTION_GAP = 24;
 
     /** The SuryaPlay constants: maroon and gold, warm cream paper, dark ink (the same in both modes, so a white card reads in both). */
-    static final int PAPER = 0xFF171C26;        // raised surface (cards, sheets, nav): dark in v2, was white in v1
-    static final int SURFACE_2 = 0xFF1F2634;    // a step lighter: tonal buttons, chips, icon tiles
-    static final int BG = 0xFF0D1017;           // the page background's deep tone
-    static final int INK = 0xFFF2F4F8, INK_2 = 0xFF9AA6B8;
-    static final int MAROON = 0xFF8B1E3F, MAROON_DEEP = 0xFF4A0E22, MAROON_BRIGHT = 0xFFB03060;
-    static final int GOLD = 0xFFE3B341;
-    static final int LEAF = 0xFF2E9E63;
-    static final int DANGER = 0xFFE5534B;
-    static final int TINT_LIGHT = 0xFF2A2415;   // a dark gold tint for icon tiles on a surface
+    static final int PAPER = 0xFFFFFFFF;        // raised surface (cards, sheets, nav): hp_surface
+    static final int SURFACE_2 = 0xFFEEF0F4;    // a step lighter: tonal buttons, chips, icon tiles (hp_surface_2)
+    static final int BG = 0xFFF3F4F7;           // the page background (hp_bg)
+    static final int INK = 0xFF1C2030, INK_2 = 0xFF5D6272;
+    static final int MAROON = 0xFFC92A41, MAROON_DEEP = 0xFF9E1F33, MAROON_BRIGHT = 0xFFC92A41;
+    static final int GOLD = 0xFFC92A41;         // the one accent (hp_accent): red, kept under its old name
+    static final int LEAF = 0xFF1F7A50;
+    static final int DANGER = 0xFFFF7A88;
+    static final int TINT_LIGHT = 0xFFFBDDE2;   // a dark red tint for icon tiles on a surface (hp_tint)
 
     static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
     static int col(Context c, int res) { return c.getColor(res); }
@@ -78,14 +78,14 @@ final class Ui {
     }
 
     /** A card's background: white, 20 dp corners, a light warm hairline edge (the same in both modes: the cards are white). */
-    static GradientDrawable cardBackground(Context c) { return round(PAPER, dp(c, 18), cardStroke(c), dp(c, 1)); }
-    static int cardStroke(Context c) { return 0xFF2A3345; }
+    static Drawable cardBackground(Context c) { return new ChamferDrawable(PAPER, cardStroke(c), dp(c, 14), dp(c, 1)); }
+    static int cardStroke(Context c) { return 0xFFE3A5AF; }
 
     // ---- Backgrounds (the living gradient, not a flat color) ----
 
     /** The screen background: a rich multi-stop gradient, dark indigo-violet-teal at night, soft pastel lavender-sky-mint-cream by day. Static (no animation), so it costs nothing. */
     static GradientDrawable background(Context c) {
-        int[] colors = {0xFF0D1017, 0xFF11161F, 0xFF151A26, 0xFF0D1017};
+        int[] colors = {0xFFF3F4F7, 0xFFF3F4F7, 0xFFF3F4F7, 0xFFF3F4F7};
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
         g.setGradientType(GradientDrawable.LINEAR_GRADIENT);
         return g;
@@ -97,8 +97,8 @@ final class Ui {
     /** The short gradient bar under a page header: maroon into gold. */
     static GradientDrawable accentBar(Context c) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[] {MAROON_BRIGHT, GOLD});
-        g.setCornerRadius(dp(c, 999));
+                new int[] {MAROON_DEEP, GOLD});
+        g.setCornerRadius(0);
         return g;
     }
 
@@ -106,18 +106,18 @@ final class Ui {
 
     /** One of five rich maroon two-stop gradients, picked by the title ID: a game's fallback cover always has its own maroon. */
     private static final int[][] COVER_GRADIENTS = {
-            {0xFF3D0819, 0xFF5C0C28},
-            {0xFF5C0C28, 0xFF8B1E3F},
-            {0xFF4A0E2E, 0xFF9F1239},
-            {0xFF2E0A1E, 0xFF7C2D12},
-            {0xFF5C0C28, 0xFFC9A227},
+            {0xFFFBDDE2, 0xFFFBDDE2},
+            {0xFFFFFFFF, 0xFFEEF0F4},
+            {0xFFFBDDE2, 0xFF4A0A14},
+            {0xFFF3F4F7, 0xFFFBDDE2},
+            {0xFFEEF0F4, 0xFFE3A5AF},
     };
 
     static GradientDrawable coverGradient(Context c, String seed) {
         int h = seed == null ? 0 : seed.hashCode() & 0x7fffffff;
         int[] p = COVER_GRADIENTS[h % COVER_GRADIENTS.length];
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, p);
-        g.setCornerRadius(dp(c, 14));
+        g.setCornerRadius(0);
         return g;
     }
 
@@ -179,28 +179,42 @@ final class Ui {
     }
 
     /** A touch ripple in peel brown over a shape (the shape is its mask) */
+    static Drawable ripple(Context c, Drawable shape) {
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.BLACK);
+        return new RippleDrawable(ColorStateList.valueOf(0x33FF1F3D), shape, mask);
+    }
+
     static Drawable ripple(Context c, GradientDrawable shape) {
         GradientDrawable mask = new GradientDrawable();   // an opaque copy of the shape: a transparent button (QUIET) still shows its ripple
         mask.setColor(Color.BLACK);
         mask.setCornerRadius(shape.getCornerRadius());
-        return new RippleDrawable(ColorStateList.valueOf(0x33E3B341), shape, mask);
+        return new RippleDrawable(ColorStateList.valueOf(0x33FF1F3D), shape, mask);
     }
 
     // Bundled gaming font (Orbitron, SIL OFL 1.1; assets/fonts/OFL.txt), loaded once from assets.
-    private static Typeface fontMedium, fontSemiBold, fontBold;
+    private static Typeface fontMedium, fontSemiBold, fontBold, fontDisplay, fontDisplayBold;
     private static boolean fontTried;
     static void init(Context c) {
         if (fontTried || c == null) return;
         fontTried = true;
-        try {
-            fontMedium = Typeface.createFromAsset(c.getAssets(), "fonts/Orbitron-Medium.ttf");
-            fontSemiBold = Typeface.createFromAsset(c.getAssets(), "fonts/Orbitron-SemiBold.ttf");
-            fontBold = Typeface.createFromAsset(c.getAssets(), "fonts/Orbitron-Bold.ttf");
-        } catch (RuntimeException e) { fontMedium = fontSemiBold = fontBold = null; }
+        // Chakra Petch for text, Orbitron for brand/titles/numbers (both SIL OFL 1.1; assets/fonts/OFL*.txt).
+        // Each falls back on its own: a missing file never crashes the launcher.
+        try { fontMedium = Typeface.createFromAsset(c.getAssets(), "fonts/ChakraPetch-Medium.ttf"); } catch (RuntimeException e) { fontMedium = null; }
+        try { fontSemiBold = Typeface.createFromAsset(c.getAssets(), "fonts/ChakraPetch-SemiBold.ttf"); } catch (RuntimeException e) { fontSemiBold = null; }
+        try { fontBold = Typeface.createFromAsset(c.getAssets(), "fonts/ChakraPetch-Bold.ttf"); } catch (RuntimeException e) { fontBold = null; }
+        try { fontDisplay = Typeface.createFromAsset(c.getAssets(), "fonts/Orbitron-Black.ttf"); } catch (RuntimeException e) { fontDisplay = null; }
+        try { fontDisplayBold = Typeface.createFromAsset(c.getAssets(), "fonts/ChakraPetch-Bold.ttf"); } catch (RuntimeException e) { fontDisplayBold = null; }
     }
     static Typeface face(int weight) {
         Typeface f = weight >= 700 ? fontBold : weight >= 600 ? fontSemiBold : fontMedium;
         return f != null ? f : Typeface.create(Typeface.SANS_SERIF, weight, false);
+    }
+    /** Orbitron for the brand, titles and numbers: Black (900), Bold below it */
+    static Typeface faceDisplay(int weight) {
+        Typeface f = weight >= 900 ? fontDisplay : fontDisplayBold;
+        if (f == null) f = fontDisplayBold != null ? fontDisplayBold : fontDisplay;
+        return f != null ? f : face(weight);
     }
 
     /** A vector icon (res/drawable/ic_*.xml) tinted with a palette color */
@@ -265,9 +279,93 @@ final class Ui {
         return t;
     }
 
+
+    /** Wordmark SURYAPLAY: "SURYA" putih + "PLAY" merah, Orbitron 900 miring; tag versi opsional di kanan */
+
+    static LinearLayout wordmark(Context c, float sp, String version) {
+
+        init(c);
+
+        LinearLayout row = new LinearLayout(c);
+
+        row.setOrientation(LinearLayout.HORIZONTAL);
+
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        TextView surya = new TextView(c);
+
+        surya.setText("SURYA");
+
+        surya.setTextSize(sp);
+
+        surya.setTypeface(faceDisplay(900));
+
+        surya.setLetterSpacing(0.10f);
+
+        surya.setTextColor(INK);
+
+        surya.getPaint().setTextSkewX(-0.18f);
+
+        row.addView(surya);
+
+        TextView play = new TextView(c);
+
+        play.setText("PLAY");
+
+        play.setTextSize(sp);
+
+        play.setTypeface(faceDisplay(900));
+
+        play.setLetterSpacing(0.10f);
+
+        play.setTextColor(GOLD);
+
+        play.getPaint().setTextSkewX(-0.18f);
+
+        row.addView(play);
+
+        if (version != null) {
+
+            TextView tag = new TextView(c);
+
+            tag.setText("V" + version);
+
+            tag.setTextSize(sp * 0.72f);
+
+            tag.setTypeface(faceDisplay(700));
+
+            tag.setLetterSpacing(0.08f);
+
+            tag.setTextColor(0xFFFFFFFF);
+
+            tag.getPaint().setTextSkewX(-0.18f);
+
+            tag.setGravity(android.view.Gravity.CENTER);
+
+            tag.setBackground(SkewDrawable.gradient(new int[] {MAROON_DEEP, GOLD}, dp(c, 8)));
+
+            tag.setPadding(dp(c, 14), dp(c, 3), dp(c, 10), dp(c, 3));
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+
+            lp.leftMargin = dp(c, 6);
+
+            row.addView(tag, lp);
+
+        }
+
+        row.setContentDescription("SuryaPlay" + (version != null ? " " + version : ""));
+
+        return row;
+
+    }
+
     static TextView title(Context c, CharSequence s) {
-        TextView t = inkText(c, s, 28, 800);
-        t.setLetterSpacing(-0.02f);
+        TextView t = inkText(c, s, 30, 900);
+        t.setTypeface(faceDisplay(900));
+        t.setLetterSpacing(0.06f);
+        t.setShadowLayer(0, dp(c, 2), 0, 0xD9FF1F3D);   // the red glitch shadow, no blur
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         return t;
@@ -302,9 +400,13 @@ final class Ui {
 
     /** A group's label above its card (the settings page, a sheet): extra-bold, wide tracking */
     static TextView section(Context c, CharSequence s) {
-        TextView t = ink2Text(c, s, 11, 800);
+        String label = "// " + String.valueOf(s).toUpperCase(java.util.Locale.ROOT);
+        TextView t = ink2Text(c, label, 11, 600);
+        android.text.SpannableString span = new android.text.SpannableString(label);
+        span.setSpan(new android.text.style.ForegroundColorSpan(GOLD), 0, 2, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        t.setText(span);
         t.setAllCaps(false);
-        t.setLetterSpacing(0.08f);
+        t.setLetterSpacing(0.28f);
         t.setPadding(dp(c, 4), 0, 0, 0);
         t.setAccessibilityHeading(true);
         return t;
@@ -318,7 +420,12 @@ final class Ui {
     }
 
     static void status(TextView t, CharSequence s, int colorRes) {
-        t.setText(s);
+        String label = String.valueOf(s);
+        if (label.equals("Ready") || label.startsWith("Ready ")) label = "SIAP MAIN";
+        else if (label.equals("Checking...")) label = "MEMERIKSA";
+        else if (label.equals("Not supported")) label = "BELUM SIAP";
+        t.setText("\u25C6 " + label);
+        t.setLetterSpacing(0.16f);
         t.setTextColor(colorRes == R.color.hp_danger ? DANGER : colorRes == R.color.hp_leaf ? LEAF : colorRes == R.color.hp_accent ? GOLD : INK_2);   // v2 literal colors; callers pass the v1 resource ids
         Context c = t.getContext();
         t.setBackground(round(SURFACE_2, dp(c, 999), cardStroke(c), dp(c, 1)));
@@ -362,7 +469,7 @@ final class Ui {
         t.setTypeface(face(800));
         t.setTextColor(Color.WHITE);
         t.setBackground(round(GOLD, dp(c, 999), 0, 0));
-        t.setTextColor(0xFF1A1405);
+        t.setTextColor(0xFFFFFFFF);
         t.setPadding(dp(c, 8), dp(c, 3), dp(c, 8), dp(c, 3));
         t.setSingleLine(true);
         t.setElevation(dp(c, 2));
@@ -376,7 +483,7 @@ final class Ui {
         t.setText("✓");
         t.setTextSize(13);
         t.setTypeface(face(800));
-        t.setTextColor(0xFFFFF6E0);
+        t.setTextColor(0xFF1C2030);
         t.setGravity(Gravity.CENTER);
         t.setIncludeFontPadding(false);
         GradientDrawable disc = new GradientDrawable();
@@ -396,7 +503,7 @@ final class Ui {
         t.setTextSize(10);
         t.setTypeface(face(800));
         t.setTextColor(Color.WHITE);
-        t.setBackground(round(0xFF7F1D1D, dp(c, 999), 0, 0));
+        t.setBackground(round(0xFFC92A41, dp(c, 999), 0, 0));
         t.setPadding(dp(c, 8), dp(c, 3), dp(c, 8), dp(c, 3));
         t.setSingleLine(true);
         t.setElevation(dp(c, 2));
@@ -544,7 +651,7 @@ final class Ui {
             case PRIMARY: fill = GOLD; break;
             case TONAL: fill = SURFACE_2; stroke = cardStroke(c); break;
             case SOFT: fill = Color.TRANSPARENT; stroke = cardStroke(c); break;
-            case DANGER: fill = 0xFF3A1D1D; break;
+            case DANGER: fill = 0xFFFBDDE2; break;
             default: fill = Color.TRANSPARENT; break;
         }
         b.setBackground(ripple(c, round(fill, dp(c, radiusDp), stroke, stroke != 0 ? dp(c, 1.5f) : 0)));
@@ -552,7 +659,7 @@ final class Ui {
 
     private static int textColor(Kind k) {   // literal v2 colors (the resource palette is v1's)
         switch (k) {
-            case PRIMARY: return 0xFF1A1405;
+            case PRIMARY: return 0xFFFFFFFF;
             case DANGER: return DANGER;
             case QUIET: return GOLD;
             default: return INK;
@@ -698,16 +805,7 @@ final class Ui {
     /** The SuryaPlay mark: a round maroon sun-disc with a gold rim and a play triangle (Home's header, the empty library). */
     static ImageView badge(Context c, int sizeDp) {
         ImageView v = new ImageView(c);
-        GradientDrawable disc = new GradientDrawable();
-        disc.setShape(GradientDrawable.OVAL);
-        disc.setColor(GOLD);
-        disc.setStroke(dp(c, 2), MAROON_BRIGHT);
-        v.setBackground(disc);
-        Drawable play = c.getDrawable(R.drawable.ic_play).mutate();
-        play.setTint(0xFF1A1405);
-        v.setImageDrawable(play);
-        int pad = dp(c, sizeDp / 4f);
-        v.setPadding(pad, pad, pad, pad);
+        v.setBackground(new HexLogoDrawable());   // the hexagon mark: red hex, dark core, white play triangle
         v.setScaleType(ImageView.ScaleType.FIT_CENTER);
         v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
         v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -752,7 +850,7 @@ final class Ui {
             col.setOrientation(LinearLayout.VERTICAL);
             col.setGravity(Gravity.CENTER_VERTICAL);
             col.setPadding(dp(c, 6), 0, dp(c, 8), 0);
-            TextView t = cardText(c, title, 16, 600);   // the rows sit on white cards and white sheets: always dark
+            TextView t = cardText(c, title, 17, 600);   // the rows sit on white cards and white sheets: always dark
             t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
             col.addView(t, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -774,6 +872,14 @@ final class Ui {
 
         Setting toggle(Context c, boolean on, android.widget.CompoundButton.OnCheckedChangeListener l) {
             toggle = new Switch(c);
+            toggle.setShowText(false);
+            toggle.setSwitchMinWidth(dp(c, 50));
+            android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
+            track.addState(new int[] {android.R.attr.state_checked},
+                    SkewDrawable.gradient(new int[] {MAROON_DEEP, GOLD}, dp(c, 8)));
+            track.addState(new int[] {}, new SkewDrawable(cardStroke(c), 0, dp(c, 8), 0));
+            toggle.setTrackDrawable(track);
+            toggle.setThumbDrawable(new SkewDrawable(0xFFFFFFFF, 0, dp(c, 6), 0));
             toggle.setChecked(on);
             toggle.setOnCheckedChangeListener(l);
             view.addView(toggle);
@@ -795,7 +901,7 @@ final class Ui {
         sv.addView(content);
         return new AlertDialog.Builder(a) {
             private void whiten(AlertDialog d) {
-                if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(round(PAPER, dp(a, 20), cardStroke(a), dp(a, 1)));
+                if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ChamferDrawable(PAPER, cardStroke(a), dp(a, 14), dp(a, 1)));   // whiten: chamfer
             }
             @Override public AlertDialog create() {
                 AlertDialog d = super.create();
@@ -858,3 +964,4 @@ final class Ui {
         d.show();
     }
 }
+

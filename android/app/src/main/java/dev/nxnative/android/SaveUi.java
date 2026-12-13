@@ -43,11 +43,64 @@ final class SaveUi {
 
     static File backups(Game g) { return Prefs.backupsDir(new File(g.gameDir), g.titleId); }
 
-    private static boolean ready(MainActivity a, Game g, String what) {
+    private static boolean ready(MainActivity a, Game g, String what) { return ready(a, g, what, null); }
+
+    /* SAVE24: a :game process left alive holds the save lock forever, so restore was refused with no way out but force-stop in Settings.
+       Offer stopping that process here (the save on disk stays; unsaved in-game progress is lost), then retry the same action. */
+    private static boolean ready(MainActivity a, Game g, String what, Runnable retry) {
         if (a.needAccess()) return false;
         if (busy(g.titleId)) { a.error("A save backup or restore of " + g.name + " is still working."); return false; }
-        if (gameRunning(a, g)) { a.error(g.name + " is running (it holds its save): stop it first (its in-game panel › Stop the game), then " + what + ". The game may be writing its save."); return false; }
+        if (gameRunning(a, g)) {
+            new AlertDialog.Builder(a).setTitle(g.name + " is still running")
+                    .setMessage("Its game process holds the save, so " + what + " cannot run yet. Stop the game process now? The save on disk stays as it is; progress not yet saved in the game is lost.")
+                    .setPositiveButton("Stop game process", (d, w) -> {
+                        boolean killed = killGameProcess(a);
+                        a.getWindow().getDecorView().postDelayed(() -> {
+                            if (retry != null && !gameRunning(a, g)) retry.run();
+                            else Toast.makeText(a, killed ? "Game process stopped. Tap Restore saves again." : "Could not stop it: force stop SuryaPlay in Android Settings, then restore.", Toast.LENGTH_LONG).show();
+                        }, 900);
+                    })
+                    .setNegativeButton("Cancel", null).show();
+            return false;
+        }
         return true;
+    }
+
+    private static boolean killGameProcess(MainActivity a) {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) a.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return false;
+            boolean killed = false;
+            java.util.List<android.app.ActivityManager.RunningAppProcessInfo> ps = am.getRunningAppProcesses();
+            if (ps != null) for (android.app.ActivityManager.RunningAppProcessInfo pi : ps)
+                if (pi.processName != null && pi.processName.endsWith(":game")) { android.os.Process.killProcess(pi.pid); killed = true; }
+            return killed;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /* SAVE24: backups may sit beside an older game folder (the game was re-added from elsewhere): search every known place, not only beside the current game */
+    static java.util.List<File> backupDirs(MainActivity a, Game g) {
+        java.util.List<File> out = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new HashSet<>();
+        File ext = android.os.Environment.getExternalStorageDirectory();
+        File[] cands = { backups(g),
+                new File(ext, "Download/game port/save-backups/" + g.titleId),
+                new File(ext, "Download/save-backups/" + g.titleId),
+                a.getExternalFilesDir(null) != null ? new File(a.getExternalFilesDir(null), "save-backups/" + g.titleId) : null };
+        for (File f : cands) if (f != null && seen.add(SaveStore.canon(f))) out.add(f);
+        return out;
+    }
+
+    static void logSave24(String line) {
+        try {
+            File dir = new File(android.os.Environment.getExternalStorageDirectory(), "Download/game port");
+            if (!dir.isDirectory()) dir.mkdirs();
+            try (java.io.FileWriter w = new java.io.FileWriter(new File(dir, "suryaplay-save.log"), true)) {
+                w.write(stamp() + " " + line + "\n");
+            }
+        } catch (IOException | RuntimeException ignored) { }
     }
 
     /** Runs work off the main thread with a wait dialog; done gets null or the error */
@@ -72,7 +125,7 @@ final class SaveUi {
     interface Done { void done(Object result, String error); }
 
     static void backup(MainActivity a, Game g) {
-        if (!ready(a, g, "back up")) return;
+        if (!ready(a, g, "back up", () -> backup(a, g))) return;
         File save = Folders.save(a, g);
         boolean any = false;
         for (File p : SaveStore.parts(save).values()) { String[] l = p.list(); if (l != null && l.length > 0) any = true; }
@@ -88,10 +141,23 @@ final class SaveUi {
     }
 
     static void restoreList(MainActivity a, Game g) {
-        if (!ready(a, g, "restore")) return;
-        File to = backups(g);
-        List<SaveStore.Backup> l = SaveStore.list(to);
-        if (l.isEmpty()) { a.error("No backups of " + g.name + " yet in " + to + ". Back up saves makes one."); return; }
+        if (!ready(a, g, "restore", () -> restoreList(a, g))) return;
+        /* SAVE24: every known backups folder, newest first, duplicates removed */
+        List<SaveStore.Backup> l = new java.util.ArrayList<>();
+        java.util.Set<String> seen24 = new HashSet<>();
+        StringBuilder searched24 = new StringBuilder();
+        for (File dir24 : backupDirs(a, g)) {
+            searched24.append("\n").append(dir24);
+            for (SaveStore.Backup bk : SaveStore.list(dir24)) if (seen24.add(SaveStore.canon(bk.dir))) l.add(bk);
+        }
+        l.sort((x, y) -> y.name.compareTo(x.name));
+        if (l.isEmpty()) {
+            new AlertDialog.Builder(a).setTitle("No backups of " + g.name + " yet")
+                    .setMessage("Searched:" + searched24 + "\n\nBack up saves makes one there. Or import a save folder you already have:")
+                    .setPositiveButton("Import save", (d, w) -> importPick(a, g))
+                    .setNegativeButton("OK", null).show();
+            return;
+        }
         String[] labels = new String[l.size()];
         for (int i = 0; i < labels.length; i++) {
             SaveStore.Backup b = l.get(i);
@@ -103,7 +169,7 @@ final class SaveUi {
     }
 
     static void importPick(MainActivity a, Game g) {
-        if (!ready(a, g, "import")) return;
+        if (!ready(a, g, "import", () -> importPick(a, g))) return;
         importFor = g;
         a.pickFolder(PICK_IMPORT, "Pick the save folder to import (the folder that holds the save's files, like saves/" + g.titleId + ")");
     }
@@ -113,7 +179,12 @@ final class SaveUi {
         if (request != PICK_IMPORT) return false;
         Game g = importFor;
         importFor = null;
-        if (g != null) confirm(a, g, dir, "the folder " + dir);
+        if (g != null) {
+            /* SAVE24: picking the parent of saves/<titleId> (or save-backups/<titleId>) opens the title folder inside it */
+            File inner24 = new File(dir, g.titleId);
+            if (inner24.isDirectory()) dir = inner24;
+            confirm(a, g, dir, "the folder " + dir);
+        }
         return true;
     }
 
@@ -125,17 +196,22 @@ final class SaveUi {
         Ui.confirmDanger(a, "Restore " + g.name + "'s save?", "Replaced: the save in " + save + ", with " + what + ".\n\nFirst, the current save is backed up to "
                 + new File(backups(g), st + SaveStore.BEFORE_RESTORE) + " (checked), so this can be undone with Restore saves…. Nothing is deleted from the backups.",
                 "Restore", () -> {
-                    if (!ready(a, g, "restore")) return;
+                    if (!ready(a, g, "restore", () -> confirm(a, g, from, what))) return;
                     run(a, g, "Restoring " + g.name + "'s save…", () -> SaveStore.restore(from, save, backups(g), st), (r, err) -> {
                         if (err != null) {
+                            logSave24("restore FAIL " + g.titleId + " from=" + from + " to=" + save + " err=" + err);
                             a.error("Not restored: " + err + "\n\nThe save in " + save + " is as it was" + (SaveStore.pending(save) ? ", except for an unfinished swap that is finished at the next "
                                     + "backup, restore or game start" : "") + ".");
                             return;
                         }
                         SaveStore.Restored x = (SaveStore.Restored) r;
-                        Toast.makeText(a, "Restored " + x.now.files + " files (" + SaveStore.size(x.now.bytes) + (x.parts.contains(SaveStore.DEVICE) ? ", with the device save" : "") + ")"
-                                + (x.before != null ? "; the old save is in " + x.before.dir : ""),
-                                Toast.LENGTH_LONG).show();
+                        /* SAVE24: a clear result dialog + a log line, so a restore that worked is visible and checkable */
+                        String msg24 = "Restored " + x.now.files + " files (" + SaveStore.size(x.now.bytes)
+                                + (x.parts.contains(SaveStore.DEVICE) ? ", with the device save" : "") + ") into " + save
+                                + (x.before != null ? ".\n\nThe save it replaced is backed up in " + x.before.dir : "")
+                                + ".\n\nStart the game: its Continue / load should now show this save.";
+                        logSave24("restore OK " + g.titleId + " from=" + from + " to=" + save + " files=" + x.now.files + " bytes=" + x.now.bytes);
+                        new AlertDialog.Builder(a).setTitle("Save restored").setMessage(msg24).setPositiveButton("OK", null).show();
                     });
                 });
     }

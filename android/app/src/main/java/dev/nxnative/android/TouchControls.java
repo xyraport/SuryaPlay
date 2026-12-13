@@ -35,7 +35,7 @@ final class TouchControls extends View {
     private static final int BUTTON = 0, STICK = 1, DPAD = 2, MAX = 24;   // input_map.h NXT_*, NXT_MAX
     private static final int SHAPE_ROUND = 0, SHAPE_SHOULDER = 1;
     // SuryaPlay palette: dark glass buttons, gold accent when held
-    private static final int[] DARK = {16, 18, 28}, GOLD = {201, 162, 39}, INK = {24, 18, 4};
+    private static final int[] DARK = {16, 16, 22}, GOLD = {255, 31, 61}, INK = {255, 255, 255};   // hitam-merah: hp_control_fill / hp_accent
 
     private final boolean input;   // the host takes touches (nxhost_input_touch)
     private SharedPreferences prefs() { return Prefs.open(getContext(), "touch_controls"); }   // read again when the other process wrote it (Prefs.open)
@@ -88,7 +88,7 @@ final class TouchControls extends View {
         shown = prefs().getBoolean("shown", true);
         line.setStyle(Paint.Style.STROKE);
         text.setTextAlign(Paint.Align.CENTER);
-        Ui.init(c); text.setTypeface(Ui.face(700));
+        Ui.init(c); text.setTypeface(Ui.faceDisplay(900));
         setHapticFeedbackEnabled(true);
     }
 
@@ -468,14 +468,37 @@ final class TouchControls extends View {
         boolean on = active();
         float ta = on ? 1f : 0.7f;
         fill.setColor(Color.argb(Math.round(255 * 0.55f * ta), DARK[0], DARK[1], DARK[2]));
-        c.drawCircle(tx, ty, tr, fill);
+        hexPath(tx, ty, tr);
+        c.drawPath(path, fill);
         line.setColor(Color.argb(Math.round(255 * 0.9f * ta), GOLD[0], GOLD[1], GOLD[2]));
-        c.drawCircle(tx, ty, tr, line);
-        rect.set(tx - tr * 0.6f, ty - tr * 0.3f, tx + tr * 0.6f, ty + tr * 0.35f);
-        c.drawRoundRect(rect, tr * 0.3f, tr * 0.3f, line);
+        c.drawPath(path, line);
+        // ikon kapsul putih di tengah heksagon (mockup)
+        line.setColor(Color.argb(Math.round(255 * ta), 255, 255, 255));
+        rect.set(tx - tr * 0.45f, ty - tr * 0.22f, tx + tr * 0.45f, ty + tr * 0.22f);
+        c.drawRoundRect(rect, tr * 0.22f, tr * 0.22f, line);
         if (!on) c.drawLine(tx - tr * 0.65f, ty + tr * 0.65f, tx + tr * 0.65f, ty - tr * 0.65f, line);
         if (!on) return;
         drawControls(c);
+    }
+
+    /** Heksagon runcing di atas (titik atas dan bawah), sama dengan logo */
+
+    private void hexPath(float x, float y, float r) {
+
+        path.reset();
+
+        for (int k = 0; k < 6; k++) {
+
+            double a = Math.PI / 2 + k * Math.PI / 3;
+
+            float px = x + (float) Math.cos(a) * r, py = y - (float) Math.sin(a) * r;
+
+            if (k == 0) path.moveTo(px, py); else path.lineTo(px, py);
+
+        }
+
+        path.close();
+
     }
 
     private void drawControls(Canvas c) {
@@ -490,20 +513,25 @@ final class TouchControls extends View {
             line.setColor(held ? Color.argb(alpha(1f), 255, 224, 130)
                                : Color.argb(alpha(0.55f), 255, 255, 255));
             if (shape[i] == SHAPE_SHOULDER) {
-                rect.set(cx[i] - r[i], cy[i] - r[i] * 0.62f, cx[i] + r[i], cy[i] + r[i] * 0.62f);
-                c.drawRoundRect(rect, r[i] * 0.62f, r[i] * 0.62f, fill);
-                c.drawRoundRect(rect, r[i] * 0.62f, r[i] * 0.62f, line);
+                // jajar genjang bahu: sisi luar miring ke dalam
+                float hw = r[i], hh = r[i] * 0.62f, sk = r[i] * 0.45f;
+                float dir = cx[i] < getWidth() / 2f ? 1f : -1f;
+                path.reset();
+                path.moveTo(cx[i] - hw + dir * sk, cy[i] - hh);
+                path.lineTo(cx[i] + hw, cy[i] - hh);
+                path.lineTo(cx[i] + hw - dir * sk, cy[i] + hh);
+                path.lineTo(cx[i] - hw, cy[i] + hh);
+                path.close();
+                c.drawPath(path, fill);
+                c.drawPath(path, line);
             } else {
-                c.drawCircle(cx[i], cy[i], r[i], fill);
-                c.drawCircle(cx[i], cy[i], r[i], line);
-                if (!held) {   // inner ring, the moulded-button look
-                    line.setColor(Color.argb(alpha(0.18f), 255, 255, 255));
-                    c.drawCircle(cx[i], cy[i], r[i] * 0.78f, line);
-                }
+                hexPath(cx[i], cy[i], r[i]);
+                c.drawPath(path, fill);
+                c.drawPath(path, line);
             }
             text.setColor(held ? Color.argb(alpha(1f), INK[0], INK[1], INK[2])
                                : Color.argb(alpha(1f), 255, 255, 255));
-            text.setTextSize(r[i] * (label[i].length() > 1 ? 0.58f : 0.95f));
+            text.setTextSize(r[i] * (label[i].length() > 1 ? 0.46f : 0.72f));
             c.drawText(label[i], cx[i], cy[i] - (text.descent() + text.ascent()) / 2, text);
         }
     }
@@ -548,12 +576,14 @@ final class TouchControls extends View {
         boolean held = sx != 0 || sy != 0;
         // base well: dark glass with a faint inner ring and four direction ticks
         fill.setShader(null);
-        fill.setColor(Color.argb(alpha(0.5f), DARK[0], DARK[1], DARK[2]));
-        line.setColor(Color.argb(alpha(0.55f), 255, 255, 255));
-        c.drawCircle(cx[i], cy[i], r[i], fill);
-        c.drawCircle(cx[i], cy[i], r[i], line);
+        fill.setColor(Color.argb(alpha(0.4f), 10, 10, 14));
+        line.setColor(Color.argb(alpha(0.35f), 255, 255, 255));
+        hexPath(cx[i], cy[i], r[i]);
+        c.drawPath(path, fill);
+        c.drawPath(path, line);
         line.setColor(Color.argb(alpha(0.16f), 255, 255, 255));
-        c.drawCircle(cx[i], cy[i], r[i] * 0.72f, line);
+        hexPath(cx[i], cy[i], r[i] * 0.72f);
+        c.drawPath(path, line);
         line.setColor(Color.argb(alpha(0.5f), GOLD[0], GOLD[1], GOLD[2]));
         for (int k = 0; k < 4; k++) {
             double a = k * Math.PI / 2;
@@ -563,25 +593,22 @@ final class TouchControls extends View {
         }
         // knob: filled, shaded, gold ring while deflected
         float k = r[i] * 0.55f, kx = cx[i] + sx * k, ky = cy[i] - sy * k, kr = r[i] * 0.45f;
-        fill.setShader(new RadialGradient(kx - kr * 0.35f, ky - kr * 0.35f, kr * 1.5f,
-                Color.argb(alpha(0.95f), 92, 96, 112), Color.argb(alpha(0.95f), 26, 28, 38), Shader.TileMode.CLAMP));
-        c.drawCircle(kx, ky, kr, fill);
         fill.setShader(null);
+        fill.setColor(Color.argb(alpha(0.75f), 60, 10, 18));
+        hexPath(kx, ky, kr);
+        c.drawPath(path, fill);
         line.setColor(held ? Color.argb(alpha(1f), GOLD[0], GOLD[1], GOLD[2])
                            : Color.argb(alpha(0.6f), 255, 255, 255));
-        c.drawCircle(kx, ky, kr, line);
-        fill.setColor(Color.argb(alpha(0.35f), 255, 255, 255));
-        c.drawCircle(kx - kr * 0.32f, ky - kr * 0.36f, kr * 0.2f, fill);   // highlight
+        c.drawPath(path, line);
+        fill.setColor(Color.argb(alpha(0.9f), GOLD[0], GOLD[1], GOLD[2]));   // inti heksagon merah
+        hexPath(kx, ky, kr * 0.42f);
+        c.drawPath(path, fill);
     }
 
     private void drawDpad(Canvas c, int i) {
         float x = cx[i], y = cy[i], rr = r[i], w = rr * 0.34f;
         // one moulded cross over a dark glass disc
-        fill.setShader(null);
-        fill.setColor(Color.argb(alpha(0.45f), DARK[0], DARK[1], DARK[2]));
-        line.setColor(Color.argb(alpha(0.4f), 255, 255, 255));
-        c.drawCircle(x, y, rr, fill);
-        c.drawCircle(x, y, rr, line);
+        fill.setShader(null);   // tanpa cakram: bentuk plus saja, titik tengah belah ketupat merah
         float e = rr * 0.92f;
         path.reset();
         float[][] pts = {{-w, -e}, {w, -e}, {w, -w}, {e, -w}, {e, w}, {w, w}, {w, e}, {-w, e}, {-w, w}, {-e, w}, {-e, -w}, {-w, -w}};
@@ -592,8 +619,14 @@ final class TouchControls extends View {
         c.drawPath(path, fill);
         line.setColor(Color.argb(alpha(0.55f), 255, 255, 255));
         c.drawPath(path, line);
-        fill.setColor(Color.argb(alpha(0.5f), 255, 255, 255));
-        c.drawCircle(x, y, rr * 0.1f, fill);   // centre pivot dimple
+        fill.setColor(Color.argb(alpha(1f), GOLD[0], GOLD[1], GOLD[2]));
+        path.reset();
+        path.moveTo(x, y - rr * 0.12f);
+        path.lineTo(x + rr * 0.12f, y);
+        path.lineTo(x, y + rr * 0.12f);
+        path.lineTo(x - rr * 0.12f, y);
+        path.close();
+        c.drawPath(path, fill);
         long[] dirs = {UP, RIGHT, DOWN, LEFT};
         float tw = rr * 0.2f;
         for (int k = 0; k < 4; k++) {

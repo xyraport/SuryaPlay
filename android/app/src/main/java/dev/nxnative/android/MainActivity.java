@@ -70,7 +70,7 @@ public final class MainActivity extends Activity {
     private final List<Game> games = new ArrayList<>();
     private LinearLayout gameBox;   // the game tiles (refresh)
     private View accessCard;
-    private Ui.Setting overlayRow, resRow, capRow, lsfgRow, gpuRow, updateRow;
+    private Ui.Setting overlayRow, resRow, capRow, lsfgRow, gpuRow, updateRow, presetRow, scaleRow, gfxRow, opRow, dockResRow, handResRow; /* GRAFIK13 */
     private boolean resumed, settingsPage;
     private boolean merged;   // the list's duplicates were merged (Game.collapse) since this activity started
     private File pendingGame;   // a game folder (or .nup) waiting for its pack folder
@@ -82,7 +82,8 @@ public final class MainActivity extends Activity {
     private HomeDock dock;   // unused now (the dock is gone); kept so the scroll listener's null check still compiles
     private View fab;   // Add game's floating button (home only, bottom-right above the nav pill)
     private ScrollView scrollView;
-    private LinearLayout homeContent;   // Home's column (the wide screens' search row goes under its header)
+    private LinearLayout homeContent;
+    private View heroView;   // Home's column (the wide screens' search row goes under its header)
     private LinearLayout toolsRowView;   // the toolbar row's inner row (rebuilt when the view or Build all changes)
     private LinearLayout searchRow;     // the wide screens' search row under the header (null when closed)
     private final List<TextView> chipViews = new ArrayList<>();
@@ -128,8 +129,38 @@ public final class MainActivity extends Activity {
         return false;
     };
 
-    @Override protected void onCreate(Bundle saved) {
+    /* UIFIXALL1 */
+    private void fixLibrary(android.view.View v){
+        float dp=getResources().getDisplayMetrics().density;
+        if(v instanceof android.widget.TextView){
+            android.widget.TextView t=(android.widget.TextView)v;
+            CharSequence cs=t.getText(); String s=cs==null?"":cs.toString();
+            if(s.length()>18 && s.contains(":")){
+                t.setSingleLine(false); t.setMaxLines(2); t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                t.setPadding(t.getPaddingLeft(),t.getPaddingTop(),Math.round(56*dp),t.getPaddingBottom());
+            }
+            if(s.matches("[0-9]{2}")){
+                if(t.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams){
+                    android.view.ViewGroup.MarginLayoutParams lp=(android.view.ViewGroup.MarginLayoutParams)t.getLayoutParams();
+                    lp.bottomMargin=Math.round(6*dp); t.setLayoutParams(lp);
+                }
+            }
+            if(s.contains("GAME CONTROL TEST1") && !s.contains("TEST1")) t.setText(s.replace("GAME CONTROL TEST1","GAME CONTROL TEST1"));
+        }
+        if(v instanceof android.widget.ImageButton || v instanceof android.widget.Button){
+            v.setMinimumWidth(Math.round(48*dp)); v.setMinimumHeight(Math.round(48*dp));
+        }
+        if(v instanceof android.view.ViewGroup){
+            android.view.ViewGroup vg=(android.view.ViewGroup)v;
+            for(int i=0;i<vg.getChildCount();i++) fixLibrary(vg.getChildAt(i));
+        }
+    }
+
+@Override
+protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        crashLog18(); /* CRASH18 */
+        getWindow().getDecorView().post(() -> applyFullscreen23()); /* CRASH18 tunda fullscreen */
         Ui.init(this);
         if (saved != null) settingsPage = saved.getBoolean("settings");
         sortMode = Prefs.of(this).getInt("home_sort", SORT_ADDED);
@@ -138,9 +169,215 @@ public final class MainActivity extends Activity {
         frame = new FrameLayout(this);
         frame.setBackground(Ui.background(this));   // the living gradient (Ui.background), not a flat color
         setContentView(frame);
+        getWindow().getDecorView().post(() -> fixLibrary(getWindow().getDecorView())); /* UIFIXALL1 */
         build();
         if (saved == null) fromIntent(getIntent());
-        Updater.onStart(this);   // the release app: a newer release on GitHub opens the update popup (once per process start: not on a resume or a rotation)
+        try { Updater.onStart(this); } catch (Throwable ignored) {} /* CRASH18 */
+
+        try { WhatsNew.maybeShow(this); } catch (Throwable ignored) {} /* CRASH18 */   // Apa yang baru: sekali per update (assets/changelog.json)   // the release app: a newer release on GitHub opens the update popup (once per process start: not on a resume or a rotation)
+    }
+
+
+    /* FULLSCREEN11: full screen immersive, swipe tepi buat munculin bar sebentar */
+    
+
+
+    /* FULL23: fullscreen beneran. API 30+ hanya WindowInsetsController,
+       TANPA flag legacy setSystemUiVisibility (campuran keduanya di
+       Android 15/16 bikin status/nav bar muncul lagi walau toggle On).
+       Kalau bar muncul lagi (swipe/screenshot/dialog), listener insets
+       menyembunyikan ulang. Toggle Full screen tetap mengontrol on/off. */
+    private void hideBars23() {
+        try {
+            android.view.Window w = getWindow();
+            android.view.View d = w.getDecorView();
+            if (Prefs.fullscreen(this)) {
+                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                    lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                    w.setAttributes(lp);
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(false);
+                    android.view.WindowInsetsController c = d.getWindowInsetsController();
+                    if (c == null) c = w.getInsetsController();
+                    if (c != null) {
+                        c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                        c.hide(android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars());
+                    }
+                    d.setOnApplyWindowInsetsListener((v, in) -> {
+                        if (Prefs.fullscreen(this) && in.isVisible(android.view.WindowInsets.Type.statusBars()))
+                            v.postDelayed(() -> hideBars23(), 350);
+                        return in;
+                    });
+                } else {
+                    d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                }
+            } else {
+                w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                d.setOnApplyWindowInsetsListener(null);
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(true);
+                    android.view.WindowInsetsController c = d.getWindowInsetsController();
+                    if (c == null) c = w.getInsetsController();
+                    if (c != null) c.show(android.view.WindowInsets.Type.systemBars());
+                } else {
+                    d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_VISIBLE);
+                }
+            }
+        } catch (Throwable ignore) {}
+    }
+    void applyFullscreen23() {
+        hideBars23();
+        try {
+            android.view.View d = getWindow().getDecorView();
+            d.post(() -> hideBars23());
+            d.postDelayed(() -> hideBars23(), 150);
+            d.postDelayed(() -> hideBars23(), 600);
+            d.postDelayed(() -> hideBars23(), 1500);
+        } catch (Throwable ignore) {}
+    }
+    /* FULL20 cara Peanuts Native: halaman landscape tanpa status bar,
+       layar game tanpa system bars (immersive sticky, swipe tepi muncul
+       sebentar lalu sembunyi lagi). Toggle Full screen tetap mengontrol:
+       ON sembunyi status+nav bar, OFF bar kembali. Diterapkan ulang saat
+       focus, resume, dan rotasi (onConfigurationChanged). */
+    private void peanutsBars20() {
+        try {
+            android.view.Window w = getWindow();
+            android.view.View d = w.getDecorView();
+            if (Prefs.fullscreen(this)) {
+                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                    lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                    w.setAttributes(lp);
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(false);
+                    android.view.WindowInsetsController c = w.getInsetsController();
+                    if (c != null) {
+                        c.hide(android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars());
+                        c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    }
+                }
+                d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                d.setOnSystemUiVisibilityChangeListener(vis -> {
+                    if (Prefs.fullscreen(this) && (vis & android.view.View.SYSTEM_UI_FLAG_FULLSCREEN) == 0)
+                        d.postDelayed(() -> peanutsBars20(), 1200);
+                });
+            } else {
+                w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(true);
+                    android.view.WindowInsetsController c = w.getInsetsController();
+                    if (c != null) c.show(android.view.WindowInsets.Type.systemBars());
+                }
+                d.setOnSystemUiVisibilityChangeListener(null);
+                d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_VISIBLE);
+            }
+        } catch (Throwable ignore) {}
+    }
+    void applyFullscreen20() {
+        peanutsBars20();
+        try {
+            android.view.View d = getWindow().getDecorView();
+            d.post(() -> peanutsBars20());
+            d.postDelayed(() -> peanutsBars20(), 150);
+            d.postDelayed(() -> peanutsBars20(), 600);
+        } catch (Throwable ignore) {}
+    }
+    /* FULL19: fullscreen kuat, status+nav bar sembunyi beneran */
+    private void hideBars19() {
+        try {
+            android.view.Window w = getWindow();
+            android.view.View d = w.getDecorView();
+            if (Prefs.fullscreen(this)) {
+                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                    lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                    w.setAttributes(lp);
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(false);
+                    android.view.WindowInsetsController c = w.getInsetsController();
+                    if (c != null) {
+                        c.hide(android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars());
+                        c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    }
+                }
+                d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            } else {
+                w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(true);
+                    android.view.WindowInsetsController c = w.getInsetsController();
+                    if (c != null) c.show(android.view.WindowInsets.Type.systemBars());
+                }
+                d.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_VISIBLE);
+            }
+        } catch (Throwable ignore) {}
+    }
+    void applyFullscreen19() {
+        hideBars19();
+        try {
+            android.view.View d = getWindow().getDecorView();
+            d.post(() -> hideBars19());
+            d.postDelayed(() -> hideBars19(), 150);
+            d.postDelayed(() -> hideBars19(), 600);
+        } catch (Throwable ignore) {}
+    }
+    void applyFullscreen11() { /* CRASH18 fullscreen aman, gagal diam */ try { applyFullscreen11Inner(); } catch (Throwable ignored) {} }
+    void applyFullscreen11Inner() {
+        android.view.Window w = getWindow();
+        if (Prefs.fullscreen(this)) {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                w.setDecorFitsSystemWindows(false);
+                android.view.WindowInsetsController c = w.getInsetsController();
+                if (c != null) { c.hide(android.view.WindowInsets.Type.systemBars()); c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); }
+            } else {
+                w.getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_FULLSCREEN | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            }
+        } else {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                w.setDecorFitsSystemWindows(true);
+                android.view.WindowInsetsController c = w.getInsetsController();
+                if (c != null) c.show(android.view.WindowInsets.Type.systemBars());
+            } else w.getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_VISIBLE);
+        }
+    }
+    
+
+    /* CRASH18: crash launcher berikutnya menulis log yang bisa dikirim */
+    private void crashLog18() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((th, e) -> {
+            try {
+                java.io.StringWriter sw = new java.io.StringWriter();
+                e.printStackTrace(new java.io.PrintWriter(sw));
+                String txt = "SuryaPlay crash " + new java.util.Date() + "\n" + sw;
+                try { java.nio.file.Files.write(new java.io.File(getExternalFilesDir(null), "suryaplay-crash.log").toPath(), txt.getBytes(java.nio.charset.StandardCharsets.UTF_8)); } catch (Throwable ignored) {}
+                try { java.nio.file.Files.write(new java.io.File("/storage/emulated/0/Download/game port/suryaplay-crash.log").toPath(), txt.getBytes(java.nio.charset.StandardCharsets.UTF_8)); } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {}
+            if (prev != null) prev.uncaughtException(th, e);
+        });
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -150,7 +387,7 @@ public final class MainActivity extends Activity {
 
     /** Rotation, a window resize: the same page again */
     @Override public void onConfigurationChanged(Configuration c) {
-        super.onConfigurationChanged(c);
+        super.onConfigurationChanged(c); applyFullscreen23(); /* FULL20 rotasi */
         build();
         if (resumed) { onResumeViews(); if (!settingsPage) Ondevice.resume(this); }
     }
@@ -191,6 +428,7 @@ public final class MainActivity extends Activity {
         addNavBar();
         updateDock();
         updateFab();
+        applyFullscreen23(); /* FULL23 sesudah build halaman */
     }
 
     /** The page's ScrollView (Ui.page adds it first, under the scrim): the dock hides and shows on its scroll. */
@@ -218,7 +456,7 @@ public final class MainActivity extends Activity {
 
     /** Add game's floating button (home only): a maroon disc with a white "+" at the bottom-right, above the nav pill. It is the only Add game on Home now — the full-width button is gone. */
     private void updateFab() {
-        boolean want = !settingsPage;
+        boolean want = false;   // mockup: tanpa FAB, tambah game lewat tile di grid
         if (!want) {
             if (fab != null) { frame.removeView(fab); fab = null; }
             updateScrollMargin();
@@ -226,9 +464,9 @@ public final class MainActivity extends Activity {
         }
         if (fab == null) {
             ImageView b = new ImageView(this);
-            b.setImageDrawable(Ui.iconRaw(this, R.drawable.ic_add, 0xFF1A1405));
+            b.setImageDrawable(Ui.iconRaw(this, R.drawable.ic_add, 0xFFFFFFFF));
             b.setScaleType(ImageView.ScaleType.CENTER);
-            b.setBackground(Ui.ripple(this, Ui.round(Ui.GOLD, dp(18), 0, 0)));
+            b.setBackground(Ui.ripple(this, new ChamferDrawable(Ui.GOLD, 0, dp(18), 0)));
             b.setElevation(dp(6));
             b.setClickable(true);
             b.setFocusable(true);
@@ -248,73 +486,93 @@ public final class MainActivity extends Activity {
         Configuration c = getResources().getConfiguration();
         int gutter = c.screenWidthDp < 360 ? 16 : 24;
         int contentW = Math.min(c.screenWidthDp - 2 * gutter, 900);
-        if (contentW >= 700) return 4;
-        if (contentW >= 540) return 3;
-        return 2;
+        return 2; /* TERANG2 kartu 2 kolom */
     }
 
     /** Bottom navigation: a floating white pill (Library | Settings) with an icon and a label per item, hovering above the content */
     private void addNavBar() {
         LinearLayout pill = new LinearLayout(this);
         pill.setOrientation(LinearLayout.HORIZONTAL);
-        pill.setBackground(Ui.round(Ui.PAPER, dp(20), Ui.cardStroke(this), dp(1)));
+        pill.setBackground(Ui.round(0xFF0E0E12, 0, Ui.cardStroke(this), dp(1)));
         pill.setPadding(dp(6), dp(6), dp(6), dp(6));
         pill.setElevation(dp(8));
-        pill.addView(navItem(R.drawable.ic_play, "Library", !settingsPage, v -> page(false)), Ui.weight());
-        pill.addView(navItem(R.drawable.ic_settings, "Settings", settingsPage, v -> page(true)), Ui.weight());
+        pill.addView(navItem(R.drawable.ic_play, "LIBRARY", !settingsPage, v -> page(false)), Ui.weight());
+        pill.addView(navItem(R.drawable.ic_settings, "SETTINGS", settingsPage, v -> page(true)), Ui.weight());
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        lp.leftMargin = dp(20);
-        lp.rightMargin = dp(20);
-        lp.bottomMargin = dp(16);
+        lp.leftMargin = dp(0);
+        lp.rightMargin = dp(0);
+        lp.bottomMargin = dp(0);
         frame.addView(pill, lp);
         updateScrollMargin();   // clear of the floating pill (and the dock, when there is one)
     }
 
     /** One item of the floating pill: icon + label, filled maroon when active, quiet ink when not */
     private View navItem(int drawable, String label, boolean active, View.OnClickListener l) {
+        // navItem vertikal mockup: ikon di atas label, garis merah + gradient saat aktif
+        FrameLayout wrap = new FrameLayout(this);
         LinearLayout item = new LinearLayout(this);
-        item.setOrientation(LinearLayout.HORIZONTAL);
+        item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
-        item.setPadding(dp(16), dp(12), dp(16), dp(12));
-        int fg = active ? Ui.GOLD : Ui.ink2(this);
-        item.setBackground(Ui.ripple(this, Ui.round(active ? Ui.SURFACE_2 : 0x00000000, dp(14), 0, 0)));
+        item.setPadding(dp(16), dp(10), dp(16), dp(10));
+        int fg = active ? 0xFFFFFFFF : Ui.ink2(this);
+        if (active) {
+            android.graphics.drawable.GradientDrawable grad = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[] {0x33FF1F3D, 0x00FF1F3D});
+            item.setBackground(grad);
+        }
         ImageView ic = new ImageView(this);
-        ic.setImageDrawable(Ui.iconRaw(this, drawable, fg));
+        ic.setImageDrawable(Ui.iconRaw(this, drawable, active ? Ui.GOLD : fg));
         ic.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        item.addView(ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        LinearLayout.LayoutParams icp = new LinearLayout.LayoutParams(dp(22), dp(22));
+        icp.gravity = Gravity.CENTER_HORIZONTAL;
+        item.addView(ic, icp);
         TextView t = new TextView(this);
         t.setText(label);
-        t.setTextSize(14);
+        t.setTextSize(11);
         t.setTypeface(Ui.face(700));
+        t.setLetterSpacing(0.22f);
         t.setTextColor(fg);
         t.setSingleLine(true);
+        t.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams tp = Ui.wrap();
-        tp.leftMargin = dp(8);
+        tp.topMargin = dp(3);
+        tp.gravity = Gravity.CENTER_HORIZONTAL;
         item.addView(t, tp);
-        item.setClickable(true);
-        item.setFocusable(true);
-        item.setOnClickListener(l);
-        item.setContentDescription(label);
-        return item;
+        wrap.addView(item, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (active) {
+            View line = new View(this);
+            line.setBackground(Ui.round(Ui.GOLD, 0, 0, 0));
+            line.setElevation(dp(4));
+            FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(dp(64), dp(3), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            wrap.addView(line, llp);
+        }
+        item = null;
+        wrap.setClickable(true);
+        wrap.setFocusable(true);
+        wrap.setOnClickListener(l);
+        wrap.setContentDescription(label);
+        return wrap;
     }
 
     private void buildHome(LinearLayout content) {
         homeContent = content;
-        overlayRow = null;
+        overlayRow = null; opRow = null; dockResRow = null; handResRow = null; /* CRASH18 */
         homeQuery = "";
         content.addView(homeHeader());
-        Ui.add(content, toolsRow(), 16);
+        Ui.add(content, profileSelector(), 10);
+        heroView = heroPanelMock();
+        Ui.add(content, heroView, 10);
         accessCard = accessCard();
         Ui.add(content, accessCard, 16);
         Ondevice.attach(this, content, content.getChildCount());   // a game being prepared and its progress (hidden when there is none)
         fixGap(content, Ui.GAP);
-        Ui.add(content, chipsRow(), 16);
-        homeHint = Ui.ink2Text(this, "Tap a game to play it.", 13, 400);
-        homeHint.setPadding(dp(4), 0, dp(4), 0);
-        Ui.add(content, homeHint, 6);
+        homeHint = null;   // mockup: tanpa chips filter dan hint; filter/sort/view/FAQ di menu header
         gameBox = new LinearLayout(this);
         gameBox.setOrientation(LinearLayout.VERTICAL);
         Ui.add(content, gameBox, 16);
+        Ui.add(content, monitorPanel(), 14);
         refresh();
     }
 
@@ -324,26 +582,767 @@ public final class MainActivity extends Activity {
         wrap.setOrientation(LinearLayout.VERTICAL);
         LinearLayout h = Ui.row(this);
         h.setMinimumHeight(dp(56));
-        h.addView(Ui.badge(this, 40));
+        h.addView(Ui.badge(this, 42));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(14), 0, dp(8), 0);
-        TextView t = Ui.inkText(this, "SuryaPlay", 22, 800);
-        t.setLetterSpacing(-0.01f);
-        t.setSingleLine(true);
-        t.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout t = Ui.wordmark(this, 20, null);
         t.setAccessibilityHeading(true);
         col.addView(t);
-        TextView s = Ui.ink2Text(this, "Versi " + BuildConfig.VERSION_NAME, 11, 600);
+        TextView s = Ui.ink2Text(this, "GAME CONTROL TEST1", 10, 600);
+        s.setTextColor(Ui.GOLD);
+        s.setLetterSpacing(0.34f);
         s.setSingleLine(true);
         s.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(s);
         h.addView(col, Ui.weight());
+        h.addView(headerIcon(R.drawable.ic_search, "Cari game", v -> showInlineSearch()));
+        ImageView gear = headerIcon(R.drawable.ic_help, "FAQ", v -> showFaq());
+        gear.setOnLongClickListener(v -> { headerMenu(); return true; });
+        LinearLayout.LayoutParams gp = Ui.wrap();
+        gp.leftMargin = dp(10);
+        h.addView(gear, gp);
         wrap.addView(h);
         return wrap;   // v2: no accent bar under the brand header; the sun glow carries the identity
     }
 
     /** The toolbar row under the header: Find, Sort, View, FAQ, and Build all when a game wants preparing. One row, left-aligned, scrollable if it ever outgrows the screen — not Peanuts' header tools, not a floating dock. Settings is not here; it lives in the bottom nav. */
+
+    /** Pemilih profil performa: HEMAT/SEIMBANG/TURBO terhubung ke Preset (low/mid/high); aktif = preset efektif */
+
+    private View profileSelector() {
+
+        LinearLayout wrap = new LinearLayout(this);
+
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        wrap.addView(Ui.section(this, "Profil Performa"));
+
+        LinearLayout row = new LinearLayout(this);
+
+        row.setOrientation(LinearLayout.HORIZONTAL);
+
+        String[][] profiles = {{"low", "HEMAT"}, {"mid", "SEIMBANG"}, {"high", "TURBO"}};
+
+        String effective = Preset.effective(this);
+
+        for (String[] p : profiles) {
+
+            boolean active = p[0].equals(effective);
+
+            TextView b = new TextView(this);
+
+            b.setText(p[1]);
+
+            b.setTextSize(13);
+
+            b.setTypeface(Ui.face(700));
+
+            b.setLetterSpacing(0.16f);
+
+            b.setGravity(Gravity.CENTER);
+
+            b.setTextColor(active ? 0xFFFFFFFF : Ui.ink2(this));
+
+            b.setBackground(active
+                    ? SkewDrawable.gradient(new int[] {Ui.MAROON_DEEP, Ui.GOLD}, dp(12))
+                    : new SkewDrawable(Ui.SURFACE_2, Ui.cardStroke(this), dp(12), dp(1)));
+
+            b.setClickable(true);
+
+            b.setFocusable(true);
+
+            b.setContentDescription("Profil " + p[1]);
+
+            String key = p[0];
+
+            b.setOnClickListener(v -> { Preset.override(this, key); build(); });
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+
+            lp.leftMargin = dp(2); lp.rightMargin = dp(2);
+
+            row.addView(b, lp);
+
+        }
+
+        Ui.add(wrap, row, 6);
+
+        return wrap;
+
+    }
+
+    /** Hero game terakhir dimainkan (atau game pertama yang siap); tanpa game: panel kosong + Tambah Game */
+
+    private View heroPanel() {
+
+        java.util.List<Game> all = Game.load(this);
+
+        Game hero = null;
+
+        for (Game g : all) if (g.used > 0 && (hero == null || g.used > hero.used)) hero = g;
+
+        if (hero == null && !all.isEmpty()) hero = all.get(0);
+
+        LinearLayout panel = new LinearLayout(this);
+
+        panel.setOrientation(LinearLayout.VERTICAL);
+
+        panel.setBackground(ChamferDrawable.gradient(new int[] {0xFFFBDDE2, 0xFFF7C9D1, 0xFF0E0E13}, Ui.GOLD, dp(28), dp(1)));
+
+        panel.setPadding(dp(14), dp(10), dp(14), dp(10));
+
+        panel.setMinimumHeight(dp(204));
+
+        panel.setGravity(Gravity.BOTTOM);
+
+        if (hero == null) {
+
+            TextView tag = Ui.ink2Text(this, "BELUM ADA GAME", 11, 700);
+
+            tag.setLetterSpacing(0.26f);
+
+            panel.addView(tag);
+
+            TextView title = Ui.inkText(this, "Tambah game pertamamu", 24, 900);
+
+            title.setTypeface(Ui.faceDisplay(900));
+
+            Ui.add(panel, title, 5);
+
+            TextView add = heroButton("TAMBAH GAME");
+
+            add.setOnClickListener(v -> addGame());
+
+            Ui.add(panel, add, 12);
+
+            return panel;
+
+        }
+
+        final Game g = hero;
+
+        TextView tag = Ui.inkText(this, g.used > 0 ? "TERAKHIR DIMAINKAN" : "SIAP DIMAINKAN", 11, 700);
+
+        tag.setLetterSpacing(0.26f);
+
+        panel.addView(tag);
+
+        TextView title = Ui.inkText(this, g.name.toUpperCase(java.util.Locale.ROOT), 22, 900);
+
+        title.setTypeface(Ui.faceDisplay(900));
+
+        title.setLetterSpacing(0.03f);
+
+        title.setShadowLayer(0, dp(2), 0, 0xD9FF1F3D);
+
+        title.setMaxLines(2);
+
+        title.setEllipsize(TextUtils.TruncateAt.END);
+
+        Ui.add(panel, title, 5);
+
+        StringBuilder sub = new StringBuilder();
+
+        GpuDriver.Info drv = GpuDriver.selected(this);
+
+        sub.append(drv == null ? "Vulkan" : drv.label());
+
+        if (g.used > 0) sub.append("  -  ").append(relTime(g.used));
+
+        TextView subtitle = Ui.ink2Text(this, sub.toString(), 13, 600);
+
+        subtitle.setLetterSpacing(0.10f);
+
+        Ui.add(panel, subtitle, 4);
+
+        LinearLayout row = new LinearLayout(this);
+
+        row.setOrientation(LinearLayout.HORIZONTAL);
+
+        TextView play = heroButton("MAIN SEKARANG");
+
+        play.setOnClickListener(v -> launch(g));
+
+        row.addView(play, Ui.weight());
+
+        int cap = Prefs.fpsCap(this, g.titleId);
+
+        if (cap > 0) {
+
+            TextView fps = new TextView(this);
+
+            fps.setText(cap + "\nFPS");
+
+            fps.setTextSize(14);
+
+            fps.setTypeface(Ui.faceDisplay(700));
+
+            fps.setGravity(Gravity.CENTER);
+
+            fps.setTextColor(0xFF1C2030);
+
+            fps.setBackground(new ChamferDrawable(0xE6FFFFFF, 0xFFE3A5AF, dp(10), dp(1)));
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(38));
+
+            lp.leftMargin = dp(10);
+
+            row.addView(fps, lp);
+
+        }
+
+        Ui.add(panel, row, 8);
+
+        return panel;
+
+    }
+
+    private TextView heroButton(String label) {
+
+        TextView b = new TextView(this);
+
+        b.setText(label);
+
+        b.setTextSize(13);
+
+        b.setTypeface(Ui.faceDisplay(900));
+
+        b.setLetterSpacing(0.18f);
+
+        b.setGravity(Gravity.CENTER);
+
+        b.setTextColor(0xFFFFFFFF);
+
+        b.setBackground(ChamferDrawable.gradient(new int[] {Ui.MAROON_DEEP, Ui.GOLD}, 0, dp(16), 0));
+
+        b.setClickable(true);
+
+        b.setFocusable(true);
+
+        b.setContentDescription(label);
+
+        b.setMinimumHeight(dp(38));
+
+        b.setPadding(dp(14), dp(8), dp(14), dp(8));
+
+        return b;
+
+    }
+
+    private String relTime(long when) {
+
+        long mins = Math.max(0, (System.currentTimeMillis() - when) / 60000);
+
+        if (mins < 60) return mins + " MENIT LALU";
+
+        if (mins < 60 * 24) return (mins / 60) + " JAM LALU";
+
+        return (mins / (60 * 24)) + " HARI LALU";
+
+    }
+
+    /** Monitor sistem: hanya data nyata (RAM, preset, Vulkan, jumlah game); tanpa angka tiruan */
+
+    private View monitorPanel() {
+
+        LinearLayout wrap = new LinearLayout(this);
+
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        wrap.addView(Ui.section(this, "Monitor Sistem"));
+
+        LinearLayout panel = new LinearLayout(this);
+
+        panel.setOrientation(LinearLayout.HORIZONTAL);
+
+        panel.setBackground(new ChamferDrawable(Ui.PAPER, Ui.cardStroke(this), dp(12), dp(1)));
+
+        panel.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+
+        android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+
+        if (am != null) am.getMemoryInfo(mi);
+
+        long total = mi.totalMem, used = Math.max(0, total - mi.availMem);
+
+        int ramPct = total > 0 ? (int) (used * 100 / total) : 0;
+
+        int[] vk = DeviceInfo.vulkanVersion(this);
+
+        panel.addView(monitorCol(ramPct + "%", "RAM", ramPct), Ui.weight());
+
+        android.content.Intent batt = registerReceiver(null,
+                new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+
+        int tempTenths = batt == null ? -1 : batt.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1);
+
+        panel.addView(monitorCol(tempTenths < 0 ? "-" : Math.round(tempTenths / 10f) + "\u00B0", "SUHU",
+                tempTenths < 0 ? 0 : Math.min(100, tempTenths / 5)), Ui.weight());
+
+        panel.addView(monitorCol(Preset.name(Preset.effective(this)).toUpperCase(java.util.Locale.ROOT), "PRESET",
+                "high".equals(Preset.effective(this)) ? 100 : "mid".equals(Preset.effective(this)) ? 66 : 33), Ui.weight());
+
+        panel.addView(monitorCol(vk == null ? "-" : vk[0] + "." + vk[1], "VULKAN", vk == null ? 0 : 100), Ui.weight());
+
+        Ui.add(wrap, panel, 6);
+
+        return wrap;
+
+    }
+
+    private View monitorCol(String value, String label, int pct) {
+
+        LinearLayout col = new LinearLayout(this);
+
+        col.setOrientation(LinearLayout.VERTICAL);
+
+        col.setPadding(dp(4), 0, dp(4), 0);
+
+        TextView v = Ui.inkText(this, value, 14, 700);
+
+        v.setTypeface(Ui.faceDisplay(700));
+
+        v.setSingleLine(true);
+
+        col.addView(v);
+
+        TextView l = Ui.ink2Text(this, label, 10, 600);
+
+        l.setLetterSpacing(0.22f);
+
+        Ui.add(col, l, 3);
+
+        LinearLayout bar = new LinearLayout(this);
+
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+
+        bar.setBackground(Ui.round(Ui.cardStroke(this), 0, 0, 0));
+
+        View fill = new View(this);
+
+        fill.setBackground(Ui.round(Ui.GOLD, 0, 0, 0));
+
+        bar.addView(fill, new LinearLayout.LayoutParams(0, dp(4), Math.max(0, Math.min(100, pct))));
+
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, dp(4), Math.max(0, 100 - Math.min(100, pct))));
+
+        Ui.add(col, bar, 5);
+
+        return col;
+
+    }
+
+
+    private ImageView headerIcon(int drawable, String desc, View.OnClickListener l) {
+
+        ImageView b = new ImageView(this);
+
+        b.setImageDrawable(Ui.iconRaw(this, drawable, Ui.INK));
+
+        b.setScaleType(ImageView.ScaleType.CENTER);
+
+        b.setPadding(dp(11), dp(11), dp(11), dp(11));
+
+        b.setBackground(Ui.ripple(this, new ChamferDrawable(Ui.SURFACE_2, Ui.cardStroke(this), dp(10), dp(1))));
+
+        b.setClickable(true);
+
+        b.setFocusable(true);
+
+        b.setContentDescription(desc);
+
+        b.setOnClickListener(l);
+
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+        return b;
+
+    }
+
+    /** Menu header (tekan lama roda gigi): fungsi toolbar lama yang tidak ada di mockup */
+
+    private void headerMenu() {
+
+        String[] items = {"Urutkan (Sort)", "Tampilan grid/list (View)", "Filter: " + FILTER_NAMES[filterMode], "FAQ"};
+
+        new android.app.AlertDialog.Builder(this).setTitle("Menu")
+                .setItems(items, (d, w) -> {
+                    if (w == 0) sortCycle();
+                    else if (w == 1) viewCycle();
+                    else if (w == 2) setFilter((filterMode + 1) % FILTER_NAMES.length);
+                    else showFaq();
+                }).show();
+
+    }
+
+    private String gameNumber(Game g) {
+
+        String name = g.name == null ? "" : g.name.trim();
+
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*$").matcher(name);
+
+        if (m.find()) return m.group(1);
+
+        String letters = name.replaceAll("[^A-Za-z]", "");
+
+        return letters.length() >= 2 ? letters.substring(0, 2).toUpperCase(java.util.Locale.ROOT) : name;
+
+    }
+
+    /** Hero persis mockup: irisan merah, angka raksasa, tag, judul, subjudul, MAIN SEKARANG + chip FPS */
+
+    private View heroPanelMock() {
+
+        java.util.List<Game> all = Game.load(this);
+
+        Game hero = null;
+
+        for (Game g : all) if (g.used > 0 && (hero == null || g.used > hero.used)) hero = g;
+
+        if (hero == null && !all.isEmpty()) hero = all.get(0);
+
+        FrameLayout frame = new FrameLayout(this);
+
+        frame.setBackground(new HeroDrawable(dp(28), dp(1)));
+
+        frame.setMinimumHeight(dp(150)); // ui17 library ringkas
+
+        LinearLayout panel = new LinearLayout(this);
+
+        panel.setOrientation(LinearLayout.VERTICAL);
+
+        panel.setPadding(dp(14), dp(10), dp(14), dp(10));
+
+        panel.setGravity(Gravity.BOTTOM);
+
+        frame.addView(panel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (hero == null) {
+
+            TextView tag = Ui.inkText(this, "BELUM ADA GAME", 11, 700);
+
+            tag.setLetterSpacing(0.26f);
+
+            panel.addView(tag);
+
+            TextView title = Ui.inkText(this, "TAMBAH GAME PERTAMAMU", 19, 900);
+
+            title.setTypeface(Ui.faceDisplay(900));
+
+            Ui.add(panel, title, 5);
+
+            TextView add = heroButton("TAMBAH GAME");
+
+            add.setOnClickListener(v -> addGame());
+
+            Ui.add(panel, add, 12);
+
+            return frame;
+
+        }
+
+        final Game g = hero;
+
+        TextView ghost = new TextView(this);
+
+        ghost.setText(gameNumber(g));
+
+        ghost.setTextSize(84);
+
+        ghost.setTypeface(Ui.faceDisplay(900));
+
+        ghost.setLetterSpacing(-0.02f);
+
+        ghost.setTextColor(0x24FFFFFF);
+
+        ghost.setIncludeFontPadding(false);
+
+        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+
+        glp.rightMargin = dp(14);
+
+        glp.topMargin = dp(6);
+
+        frame.addView(ghost, glp);
+
+        LinearLayout tagRow = Ui.row(this);
+
+        View dash = new View(this);
+
+        dash.setBackground(Ui.round(Ui.GOLD, 0, 0, 0));
+
+        tagRow.addView(dash, new LinearLayout.LayoutParams(dp(26), dp(3)));
+
+        TextView tag = Ui.inkText(this, g.used > 0 ? "TERAKHIR DIMAINKAN" : "SIAP DIMAINKAN", 11, 700);
+
+        tag.setLetterSpacing(0.26f);
+
+        LinearLayout.LayoutParams tlp = Ui.wrap();
+
+        tlp.leftMargin = dp(8);
+
+        tagRow.addView(tag, tlp);
+
+        panel.addView(tagRow);
+
+        TextView title = Ui.inkText(this, g.name.toUpperCase(java.util.Locale.ROOT), 22, 900);
+
+        title.setTypeface(Ui.faceDisplay(900));
+
+        title.setLetterSpacing(0.03f);
+
+        title.setShadowLayer(0, dp(2), 0, 0xD9FF1F3D);
+
+        title.setMaxLines(2);
+
+        title.setEllipsize(TextUtils.TruncateAt.END);
+
+        Ui.add(panel, title, 5);
+
+        GpuDriver.Info drv = GpuDriver.selected(this);
+
+        String sub = "VULKAN" + (drv == null ? "" : " \u00B7 " + drv.label().toUpperCase(java.util.Locale.ROOT))
+                + (g.used > 0 ? " \u00B7 " + relTime(g.used) : "");
+
+        TextView subtitle = Ui.ink2Text(this, sub, 11, 600);
+
+        subtitle.setLetterSpacing(0.10f);
+
+        subtitle.setTextColor(0xFF1C2030); /* KONTRAS10 hero terang: teks driver gelap */
+        subtitle.setBackground(new ChamferDrawable(0xE6FFFFFF, 0xFFE3A5AF, dp(8), dp(1)));
+        subtitle.setPadding(dp(8), dp(4), dp(8), dp(4));
+
+        Ui.add(panel, subtitle, 4);
+
+        LinearLayout row = new LinearLayout(this);
+
+        row.setOrientation(LinearLayout.HORIZONTAL);
+
+        TextView play = heroButton("MAIN SEKARANG  \u25B6");
+
+        play.setOnClickListener(v -> launch(g));
+
+        row.addView(play, Ui.weight());
+
+        int cap = Prefs.fpsCap(this, g.titleId);
+
+        if (cap > 0) {
+
+            TextView fps = new TextView(this);
+
+            fps.setText(cap + "\nFPS");
+
+            fps.setTextSize(14);
+
+            fps.setTypeface(Ui.faceDisplay(700));
+
+            fps.setGravity(Gravity.CENTER);
+
+            fps.setTextColor(0xFF1C2030);
+
+            fps.setBackground(new ChamferDrawable(0xE6FFFFFF, 0xFFE3A5AF, dp(10), dp(1)));
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(56), dp(38));
+
+            lp.leftMargin = dp(10);
+
+            row.addView(fps, lp);
+
+        }
+
+        Ui.add(panel, row, 8);
+
+        return frame;
+
+    }
+
+    /** Tile pustaka persis mockup: indeks, judul, status, angka besar; ketuk main, tekan lama menu */
+
+    private View gameTileMock(Game g, int index) {
+
+        FrameLayout c = new FrameLayout(this);
+
+        boolean other = Profile.of(g.titleId) == null;
+
+        boolean last = g.used > 0;
+
+        c.setBackground(Ui.ripple(this, ChamferDrawable.gradient(
+                new int[] {Ui.SURFACE_2, 0xFFF3F4F7}, last ? Ui.GOLD : Ui.cardStroke(this), dp(18), dp(1))));
+
+        c.setMinimumHeight(dp(78));
+
+        c.setClickable(true);
+
+        c.setFocusable(true);
+
+        c.setContentDescription(g.name);
+
+        TextView ghost = new TextView(this);
+
+        ghost.setText(gameNumber(g));
+
+        ghost.setTextSize(44);
+
+        ghost.setTypeface(Ui.faceDisplay(900));
+
+        ghost.setTextColor(0x12FFFFFF);
+
+        ghost.setIncludeFontPadding(false);
+
+        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+
+        glp.rightMargin = dp(6);
+
+        glp.bottomMargin = dp(-14);
+
+        c.addView(ghost, glp);
+
+        TextView idx = Ui.ink2Text(this, String.format(java.util.Locale.ROOT, "%02d", index + 1), 11, 700);
+
+        idx.setTextColor(Ui.GOLD);
+
+        idx.setLetterSpacing(0.20f);
+
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+
+        ilp.leftMargin = dp(10);
+
+        ilp.topMargin = dp(7);
+
+        c.addView(idx, ilp);
+
+        LinearLayout bottom = new LinearLayout(this);
+
+        bottom.setOrientation(LinearLayout.VERTICAL);
+
+        bottom.setPadding(dp(10), dp(18), dp(10), dp(7));
+
+        TextView name = Ui.inkText(this, g.name.toUpperCase(java.util.Locale.ROOT), 12, 700);
+
+        name.setTypeface(Ui.faceDisplay(700));
+
+        name.setLetterSpacing(0.06f);
+
+        name.setMaxLines(2);
+
+        name.setEllipsize(TextUtils.TruncateAt.END);
+
+        bottom.addView(name);
+
+        LinearLayout info = new LinearLayout(this);
+
+        info.setOrientation(LinearLayout.VERTICAL);
+
+        TextView st = other ? Ui.status(this, "Not supported", R.color.hp_danger) : Ui.status(this, "Checking...", R.color.hp_text_2);
+
+        st.setBackground(null);
+
+        st.setPadding(0, 0, 0, 0);
+
+        st.setTextSize(10);
+
+        info.addView(st, Ui.wrap());
+
+        LinearLayout.LayoutParams ip = Ui.wrap();
+
+        ip.topMargin = dp(4);
+
+        bottom.addView(info, ip);
+
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+
+        c.addView(bottom, blp);
+
+        FrameLayout coverBox = new FrameLayout(this);
+
+        coverBox.setVisibility(View.GONE);
+
+        c.addView(coverBox, new FrameLayout.LayoutParams(1, 1));
+
+        // ikon game tile kanan atas (dari icon.png/cover.png di pack)
+        View icon = Ui.gameCover(this, g.titleId, g.name, new java.io.File(g.packDir), 18);
+
+        FrameLayout.LayoutParams iclp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.END);
+
+        iclp.topMargin = dp(8);
+
+        iclp.rightMargin = dp(8);
+
+        c.addView(icon, iclp);
+
+        Primary primary = new Primary();
+
+        primary.run = () -> launch(g);
+
+        primary.label = "Play";
+
+        c.setOnClickListener(v -> { if (primary.run != null) primary.run.run(); });
+
+        c.setOnLongClickListener(v -> { manage(g); return true; });
+
+        if (other) stateOf.put(g.gameDir, STATE_UNSUPPORTED);
+        else check(g, st, primary, info, coverBox);
+
+        tileViews.add(c);
+
+        tileGames.add(g);
+
+        return c;
+
+    }
+
+    private View addGameTile() {
+
+        FrameLayout c = new FrameLayout(this);
+
+        c.setBackground(Ui.ripple(this, new ChamferDrawable(Ui.PAPER, Ui.cardStroke(this), dp(18), dp(1))));
+
+        c.setMinimumHeight(dp(78));
+
+        c.setClickable(true);
+
+        c.setFocusable(true);
+
+        c.setContentDescription("Tambah game");
+
+        c.setOnClickListener(v -> addGame());
+
+        TextView plus = Ui.inkText(this, "+", 24, 700);
+
+        plus.setTextColor(Ui.GOLD);
+
+        plus.setGravity(Gravity.CENTER);
+
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+
+        c.addView(plus, plp);
+
+        TextView label = Ui.ink2Text(this, "TAMBAH GAME", 11, 700);
+
+        label.setLetterSpacing(0.16f);
+
+        label.setGravity(Gravity.CENTER);
+
+        FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+
+        llp.bottomMargin = dp(8);
+
+        c.addView(label, llp);
+
+        return c;
+
+    }
+
     private HorizontalScrollView toolsRow() {
         HorizontalScrollView hsv = new HorizontalScrollView(this);
         hsv.setHorizontalScrollBarEnabled(false);
@@ -417,7 +1416,7 @@ public final class MainActivity extends Activity {
             TextView chip = chipViews.get(k);
             chip.setText(FILTER_NAMES[k] + " · " + counts[k]);
             boolean sel = (k == filterMode);
-            chip.setTextColor(sel ? 0xFF1A1405 : Ui.INK_2);
+            chip.setTextColor(sel ? 0xFFFFFFFF : Ui.INK_2);
             chip.setBackground(Ui.ripple(this, Ui.round(sel ? Ui.GOLD : Ui.SURFACE_2, Ui.dp(this, 999), sel ? 0 : Ui.cardStroke(this), sel ? 0 : Ui.dp(this, 1))));
         }
     }
@@ -484,12 +1483,16 @@ public final class MainActivity extends Activity {
     private void showFaq() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        faq(box, "Tentang rilis ini", "SuryaPlay untuk MotoGP 19, 20, dan 24. Berikut cara menambahkan game, perbaikan yang sudah masuk, dan masalah yang masih ada pada rilis ini.");
-        faq(box, "Bagaimana cara menambahkan game?", "Gunakan Add game, lalu pilih folder dump (yang berisi base/, dan updates/ bila ada) atau file .nup game Anda. Jalur rilis yang dianjurkan adalah Import pack: pack yang sudah dibangun di PC diimpor ke HP. Prepare langsung di HP belum dianjurkan karena belum berjalan andal.");
-        faq(box, "Sudah diperbaiki", "\u2022 MotoGP 19: livery mode Career sudah diperbaiki \u2014 setelan pembalap dan motor tampil berwarna.\n\u2022 Aspal lintasan tampil terang dan normal saat balapan.\n\u2022 Efek pelangi pada livery mode Career sudah tidak muncul.\n\u2022 Batas 30 fps sudah dibuka.\n\u2022 Profil grafis ringan tersedia (resolusi, bayangan, dan anti-aliasing dapat diatur).");
-        faq(box, "Masalah yang masih ada (MotoGP 20 dan 24)", "\u2022 Setelan pembalap (suit) masih tampil hitam pada mode Career.\n\u2022 Muka pembalap tampak putih pucat pada scene pre-race; saat balapan tampil normal.\n\u2022 Performa masih berat \u2014 fps berkisar 20\u201327 saat balapan, dapat turun hingga 7 di scene pit, dan dapat drop parah saat pembalap jatuh.\n\u2022 Mode fullscreen 1600x720 belum tersedia \u2014 tampilan tetap 1280x720.\n\u2022 Nama game dapat tampil dengan karakter yang rusak. MotoGP 24: custom suit Career noise, sebagian livery mod abu-abu.");
-        faq(box, "Di mana save saya?", "Settings \u203a Perangkat \u203a Folders menunjukkan folder save. Menu \u22ef pada kartu game dapat membackup dan memulihkan save.");
-        faq(box, "Terjadi error, apa yang harus dilakukan?", "Buka Settings \u203a Bantuan \u203a Share log untuk mengirim log terbaru, atau menu \u22ef pada kartu game \u203a Share log untuk log game tersebut.");
+        faq(box, "About this release", "SuryaPlay for MotoGP 19, 20, 24 and Story of Seasons: Grand Bazaar. Here is how to add a game, the new features, and the known issues in this release.");
+        faq(box, "How do I add a game?", "Use Add game, then pick your dump folder (the one containing base/, and updates/ if present) or your game .nup file. The recommended release path is Import pack: a pack built on PC, imported on the phone.");
+        faq(box, "Grand Bazaar", "Playable at about 30 fps on the Turnip T31 driver. On the system Qualcomm driver the boot scene can stay black until the menu and gameplay can flicker; use Turnip for now. The 8 DLC packs are not included yet.");
+        faq(box, "Indonesian language mod (Grand Bazaar)", "Open the game menu, then Mods, then Import the Indonesian mod zip and keep it enabled. Keep the game language on English; the mod replaces the English text.");
+        faq(box, "Full screen and docked mode", "Settings, then Graphics & Performance: Full screen toggle (on by default), console mode Auto / Handheld / Docked, and separate docked (1080p) and handheld (720p) resolutions. Console mode can also be set per game in Game settings.");
+        faq(box, "Cheats", "Each game has a Cheats menu (Atmosphere-style codes) in Game settings. Note: the host does not apply cheats in-game yet, so codes are only stored for now.");
+        faq(box, "What has been fixed", "\u2022 New light Library and Settings design; wider in-game side panel, labels no longer cut off.\n\u2022 Fixed garbled icons and text, unreadable hero text, and white-on-white panel text.\n\u2022 MotoGP 19: Career liveries fixed, rider suit and bike show in color.");
+        faq(box, "Known issues (MotoGP 20 and 24)", "\u2022 The rider suit still shows black in Career mode.\n\u2022 Rider faces look pale white in pre-race scenes; during races they look normal.\n\u2022 Performance is still heavy and can drop hard in pit scenes or when a rider crashes.\n\u2022 Fullscreen 1600x720 is not available yet.\n\u2022 MotoGP 24: noisy custom Career suit, some mod liveries grey.");
+        faq(box, "Where is my save?", "Settings, then Device, then Folders shows the save folder. The menu on a game card can back up and restore saves.");
+        faq(box, "Something went wrong, what should I do?", "Open Settings, then Help, then Share log to send the newest log, or use Share log in a game card menu for that game log.");
         Ui.sheet(this, "FAQ", box).setPositiveButton("Done", null).show();
     }
 
@@ -583,11 +1586,22 @@ public final class MainActivity extends Activity {
         c.addView(Ui.heading(this, "Allow file access"));
         Ui.add(c, Ui.body(this, "Needed to read your game dump."), 4);
         Ui.add(c, Ui.button(this, "Allow", Ui.Kind.PRIMARY, v -> openAccessSettings()), 14, Ui.wrap());
+        // kartu izin: visibilitas awal dari status izin, jangan tunggu onResume
+        c.setVisibility((android.os.Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) ? View.GONE : View.VISIBLE);
         return c;
     }
 
     /** Home's games: a heading with the count over the grid of square tiles (or compact rows, on the View button); with none, a single card that says what to do */
     void refresh() {
+        // hero dibangun ulang supaya game yang baru di-import langsung tampil
+        if (homeContent != null && heroView != null && heroView.getParent() == homeContent) {
+            int hi = homeContent.indexOfChild(heroView);
+            homeContent.removeViewAt(hi);
+            heroView = heroPanelMock();
+            LinearLayout.LayoutParams hlp = Ui.fill();
+            hlp.topMargin = dp(14);
+            homeContent.addView(heroView, hi, hlp);
+        }
         games.clear();
         games.addAll(Game.load(this));
         if (gameBox == null) return;
@@ -600,7 +1614,8 @@ public final class MainActivity extends Activity {
         tileGames.clear();
         rowTiles.clear();
         if (games.isEmpty() && !Ondevice.showing()) {
-            gameBox.addView(emptyCard());
+            // pustaka kosong: tanpa tile tambah game, cukup tombol di hero
+            gameBox.addView(Ui.section(this, "Pustaka Game  00"));
             if (homeHint != null) homeHint.setVisibility(View.GONE);
             refreshChips();
             updateDock();
@@ -609,7 +1624,7 @@ public final class MainActivity extends Activity {
         if (homeHint != null) homeHint.setVisibility(View.VISIBLE);
         List<Game> shown = new ArrayList<>(games);
         sortGames(shown);
-        gameBox.addView(Ui.section(this, "Your games · " + games.size()));
+        gameBox.addView(Ui.section(this, "Pustaka Game  " + String.format(java.util.Locale.ROOT, "%02d", games.size())));
         if (viewMode == VIEW_LIST) {
             for (int k = 0; k < shown.size(); k++) {
                 View item = gameRow(shown.get(k));
@@ -627,14 +1642,27 @@ public final class MainActivity extends Activity {
                     rowList = new ArrayList<>();
                     rowTiles.add(rowList);
                 }
-                View tile = gameTile(shown.get(k));
+                View tile = gameTileMock(shown.get(k), k);
                 LinearLayout.LayoutParams lp = Ui.weight();
                 if (k % cols != 0) lp.leftMargin = dp(Ui.GAP);
                 row.addView(tile, lp);
                 rowList.add(tile);
             }
-            // An incomplete last row: invisible placeholders keep its tiles at their column width.
-            int rem = shown.size() % cols;
+            // Tile TAMBAH GAME di akhir grid (mockup), lalu placeholder pengisi baris terakhir.
+            {
+                int k = shown.size();
+                if (k % cols == 0) {
+                    row = Ui.row(this);
+                    row.setGravity(Gravity.TOP);
+                    Ui.add(gameBox, row, Ui.GAP);
+                    rowList = new ArrayList<>();
+                    rowTiles.add(rowList);
+                }
+                LinearLayout.LayoutParams alp = Ui.weight();
+                if (k % cols != 0) alp.leftMargin = dp(Ui.GAP);
+                row.addView(addGameTile(), alp);
+            }
+            int rem = (shown.size() + 1) % cols;
             if (rem != 0 && row != null) {
                 for (int k = rem; k < cols; k++) {
                     View ph = new View(this);
@@ -687,7 +1715,7 @@ public final class MainActivity extends Activity {
         FrameLayout coverBox = new FrameLayout(this);
         View cover = Ui.gameCover(this, g.titleId, g.name, new File(g.packDir));
         coverBox.addView(cover, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(70));
         c.addView(coverBox, cp);
         coverBox.post(() -> {   // make the cover exactly square once its width is known (the tiles share the row, so the width is a column)
             int w = coverBox.getWidth();
@@ -724,7 +1752,7 @@ public final class MainActivity extends Activity {
         LinearLayout row = Ui.row(this);
         LinearLayout.LayoutParams rp = Ui.fill();
         rp.topMargin = dp(10);
-        TextView name = Ui.inkText(this, g.name, 15, 700);
+        TextView name = Ui.inkText(this, g.name, 13, 700);
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         row.addView(name, Ui.weight());
@@ -770,8 +1798,8 @@ public final class MainActivity extends Activity {
         col.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams clp = Ui.weight();
         clp.leftMargin = dp(12);
-        TextView name = Ui.inkText(this, g.name, 16, 700);
-        name.setSingleLine(true);
+        TextView name = Ui.inkText(this, g.name, 13, 700);
+        name.setSingleLine(false); name.setMaxLines(2); /* UIFIX1 */
         name.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(name, Ui.wrap());
         LinearLayout info = new LinearLayout(this);
@@ -1003,7 +2031,7 @@ public final class MainActivity extends Activity {
         if (request == PICK_DRIVER) { GpuDriver.picked(this, data.getData()); return; }
         if (PackUi.documentResult(this, request, data.getData())) return;
         if (request == PICK_NUP) {
-            String p = PathUtil.documentToPath(data.getData());
+            String p = PathUtil.documentToPath(this, data.getData()); /* SAVE24 */
             if (p == null) { error("That file is not on this phone's storage by a path the app can read (" + data.getData() + "). Pick it from the phone's storage (☰ › the phone's name), not from Recent or Downloads."); return; }
             gamePicked(new File(p));
             return;
@@ -1013,7 +2041,7 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, err == null ? "Lossless.dll installed" : "Lossless.dll not installed: " + err, Toast.LENGTH_LONG).show();
             return;
         }
-        String path = PathUtil.treeToPath(data.getData());
+        String path = PathUtil.treeToPath(this, data.getData()); /* SAVE24 */
         if (path == null) { error("That folder is not on this phone's storage (" + data.getData() + ")."); return; }
         File dir = new File(path);
         if (Folders.activityResult(this, request, dir)) return;
@@ -1319,6 +2347,7 @@ public final class MainActivity extends Activity {
     }
 
     private void start(Game g) {
+        if (!DeviceInfo.gate(this)) return;   // di bawah minimum Vulkan: dialog jelas, game tidak dijalankan
         Game.touch(this, g);   // the entry played last is the one kept if the list ever holds this game twice
         startActivity(new Intent(this, GameActivity.class).putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", g.packDir));
     }
@@ -1339,6 +2368,17 @@ public final class MainActivity extends Activity {
         Ui.singleChoice(this, "Game resolution", Prefs.WINDOW_NAMES, i, (d, w) -> { Prefs.window(this, Prefs.WINDOWS[w]); refreshSettings(); d.dismiss(); });
     }
 
+    /* GRAFIK13 docked/handheld: DM_OPMODE host, resolusi ikut mode */
+    private void opModePick() {
+        int i = Math.max(0, java.util.Arrays.asList(Prefs.OPMODES).indexOf(Prefs.opMode(this)));
+        Ui.singleChoice(this, "Mode konsol", Prefs.OPMODE_NAMES, i, (d, w) -> { Prefs.opMode(this, Prefs.OPMODES[w]); refreshSettings(); d.dismiss(); });
+    }
+    private void resModePick(boolean docked) {
+        String cur = docked ? Prefs.windowDocked(this) : Prefs.windowHandheld(this);
+        int i = Math.max(0, java.util.Arrays.asList(Prefs.WINDOWS).indexOf(cur));
+        Ui.singleChoice(this, docked ? "Resolusi docked" : "Resolusi handheld", Prefs.WINDOW_NAMES, i,
+            (d, w) -> { if (docked) Prefs.windowDocked(this, Prefs.WINDOWS[w]); else Prefs.windowHandheld(this, Prefs.WINDOWS[w]); refreshSettings(); d.dismiss(); });
+    }
     static String capLabel(int v) { return v < 0 ? "Default" : v == 0 ? "The game's own" : v + " fps"; }
 
     /** The frame rate cap the next start uses (Prefs.fpsCap, DM_FPS_TARGET); the in-game panel changes it while the game runs */
@@ -1369,6 +2409,26 @@ public final class MainActivity extends Activity {
                 }).show();
     }
 
+    /** Preset performa: Otomatis (dari RAM) atau override manual; setelan manual user selalu menang atas preset */
+
+    private void presetPick() {
+
+        int checked = Math.max(0, java.util.Arrays.asList(Preset.KEYS).indexOf(Preset.override(this)));
+
+        String[] labels = {"Otomatis (dari RAM: " + Preset.name(Preset.auto(this)) + ")", "Low (648p + FSR)", "Mid (810p + FSR)", "High (1080p)"};
+
+        Ui.singleChoice(this, "Preset performa", labels, checked, (d, w) -> { Preset.override(this, Preset.KEYS[w]); refreshSettings(); d.dismiss(); });
+
+    }
+
+    @Override public void onTrimMemory(int level) {
+
+        super.onTrimMemory(level);
+
+        android.util.Log.i("SuryaPlay", "onTrimMemory " + level + " (launcher: tidak ada cache besar untuk dibebaskan)");
+
+    }
+
     private void shareLog() { shareLog(null); }
 
     /** The newest log of a game (titleId), or of any run (null) */
@@ -1385,7 +2445,7 @@ public final class MainActivity extends Activity {
     void error(String msg) { new AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK", null).show(); }
 
     @Override public void onWindowFocusChanged(boolean focus) {
-        super.onWindowFocusChanged(focus);
+        super.onWindowFocusChanged(focus); if (focus) applyFullscreen23(); /* FULLSCREEN11 */
         if (focus) refreshSettings();   // back from a dialog (GPU driver, Folders, …)
     }
 
@@ -1429,13 +2489,15 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onResume() {
-        super.onResume();
+        super.onResume(); applyFullscreen23(); /* FULL19 resume */
         resumed = true;
         if (sunView != null) sunView.setRunning(true);
         if (gameBox != null && Game.load(this).size() != games.size()) refresh();   // a card FrontendLaunch added while Home was in the background
         onResumeViews();
         Ondevice.resume(this);
-        Updater.resume(this);   // back from "Install unknown apps" with an update download waiting
+        Updater.resume(this);
+
+        DeviceInfo.checkVkError(this);   // kegagalan init host terakhir: dialog alasannya, sekali   // back from "Install unknown apps" with an update download waiting
     }
 
     private void onResumeViews() {
@@ -1455,64 +2517,143 @@ public final class MainActivity extends Activity {
 
     // ---- Settings page ----
 
+    /* LEMON21 resolution scale + mode grafik (Emu Native) */
+    private void resScalePick() {
+        int i = Math.max(0, java.util.Arrays.asList(Prefs.SCALES).indexOf(Prefs.resScale(this)));
+        Ui.singleChoice(this, "Resolution scale", Prefs.SCALE_NAMES, i, (d, w) -> { Prefs.resScale(this, Prefs.SCALES[w]); refreshSettings(); d.dismiss(); });
+    }
+    private void gfxModePick() {
+        int i = Math.max(0, java.util.Arrays.asList(Prefs.GFXMODES).indexOf(Prefs.gfxMode(this)));
+        Ui.singleChoice(this, "Mode grafik", Prefs.GFXMODE_NAMES, i, (d, w) -> { Prefs.gfxMode(this, Prefs.GFXMODES[w]); refreshSettings(); d.dismiss(); });
+    }
+    private int settingsTab23; /* TAB23 tab Settings terpilih */
+
     private void buildSettings(LinearLayout content) {
         accessCard = null;
         gameBox = null;
         chipViews.clear();   // the chips are Home's: a check that lands while Settings shows must not touch them
         content.addView(Ui.header(this, null, "Settings", null));
 
-        Ui.add(content, Ui.section(this, "Grafis & Performa"), Ui.SECTION_GAP);
+        View secGrafis23 = Ui.add(content, Ui.section(this, "Grafis"), Ui.SECTION_GAP); /* TAB23 */
         LinearLayout play = settingsCard(content);
         overlayRow = new Ui.Setting(this, "", "Overlay", v -> overlayItems())
                 .toggle(this, Prefs.overlay(this), (b, on) -> { Prefs.overlay(this, on); refreshSettings(); });
         play.addView(overlayRow.view);
+        Ui.Setting fsRow20 = new Ui.Setting(this, "", "Full screen", v -> {}).value(Prefs.fullscreen(this) ? "On" : "Off"); /* FULL20 */
+        play.addView(fsRow20.toggle(this, Prefs.fullscreen(this), (b, on) -> { Prefs.fullscreen(this, on); fsRow20.value(on ? "On" : "Off"); applyFullscreen23(); }).view); /* FULLSCREEN11 */
         resRow = new Ui.Setting(this, "", "Resolution", v -> gameRes()).chevron(this);
         play.addView(resRow.view);
         if (!Profile.anyResolution()) resRow.view.setVisibility(View.GONE);   // no game of this APK has a window_fn or graphics_scale lever: the default would do nothing
+        opRow = new Ui.Setting(this, "", "Mode konsol", v -> opModePick()).chevron(this);
+        play.addView(opRow.view);
+        dockResRow = new Ui.Setting(this, "", "Resolusi docked", v -> resModePick(true)).chevron(this);
+        play.addView(dockResRow.view);
+        handResRow = new Ui.Setting(this, "", "Resolusi handheld", v -> resModePick(false)).chevron(this);
+        play.addView(handResRow.view);
         capRow = new Ui.Setting(this, "", "Frame rate cap", v -> fpsCap()).chevron(this);
         play.addView(capRow.view);
+
+        presetRow = new Ui.Setting(this, "", "Preset performa", v -> presetPick()).chevron(this);
+        play.addView(presetRow.view);
         lsfgRow = new Ui.Setting(this, "", "Frame generation", v -> frameGen()).chevron(this);
         play.addView(lsfgRow.view);
+        scaleRow = new Ui.Setting(this, "", "Resolution scale", v -> resScalePick()).chevron(this);
+        play.addView(scaleRow.view);
+        gfxRow = new Ui.Setting(this, "", "Mode grafik", v -> gfxModePick()).chevron(this);
+        play.addView(gfxRow.view);
         TextView hint = Ui.ink2Text(this, "A game's own settings (⋯ on its card) override these.", 14, 400);
         hint.setPadding(dp(4), 0, dp(4), 0);
         Ui.add(content, hint, 8);
 
-        Ui.add(content, Ui.section(this, "Perangkat"), Ui.SECTION_GAP);
+        View secDriver23 = Ui.add(content, Ui.section(this, "Perangkat"), Ui.SECTION_GAP); /* TAB23 */
         LinearLayout sys = settingsCard(content);
         gpuRow = new Ui.Setting(this, "", "GPU driver", v -> GpuDriver.dialog(this, PICK_DRIVER)).chevron(this);   // custom GPU drivers (GpuDriver.java)
         sys.addView(gpuRow.view);
         sys.addView(new Ui.Setting(this, "", "Folders", v -> Folders.dialog(this)).value("Game, pack and save folders").chevron(this).view);   // the game, pack and save folders, kept across updates (Folders.java)
 
-        Ui.add(content, Ui.section(this, "Bantuan"), Ui.SECTION_GAP);
+        View secBantuan23 = Ui.add(content, Ui.section(this, "Bantuan"), Ui.SECTION_GAP); /* TAB23 */
         LinearLayout help = settingsCard(content);
         help.addView(new Ui.Setting(this, "", "Readiness check", v -> startActivityForResult(new Intent(this, ReadinessActivity.class), ReadinessActivity.REQUEST))
                 .value("Can this phone run your games?").chevron(this).view);   // (ReadinessActivity.java)
         help.addView(new Ui.Setting(this, "", "Graphics self-test", v -> startActivity(new Intent(this, SelftestActivity.class))).value("Needs no game").chevron(this).view);
         help.addView(new Ui.Setting(this, "", "Share log", v -> shareLog()).value("The newest log").chevron(this).view);
 
-        Ui.add(content, Ui.section(this, "Lanjutan"), Ui.SECTION_GAP);
+        help.addView(new Ui.Setting(this, "", "Export GPU report", v -> DeviceInfo.shareReport(this)).value("GPU, Vulkan, format, preset (JSON)").chevron(this).view);
+
+        View secLanjutan23 = Ui.add(content, Ui.section(this, "Lanjutan"), Ui.SECTION_GAP); /* TAB23 */
         LinearLayout adv = settingsCard(content);
         adv.addView(new Ui.Setting(this, "", "Reset overlay & frame rate cap", v -> Ui.confirmDanger(this,
                 "Reset overlay & frame rate cap?", "Overlay dimatikan dan frame rate cap kembali ke Default. Pengaturan per game, folder, dan save tidak diubah.",
                 "Reset", () -> { Prefs.overlay(this, false); Prefs.fpsCap(this, -1); refreshSettings(); }))
                 .value("Kembali ke default aman").chevron(this).view);
 
-        Ui.add(content, Ui.section(this, "Tentang"), Ui.SECTION_GAP);
+        View secTentang23 = Ui.add(content, Ui.section(this, "Tentang"), Ui.SECTION_GAP); /* TAB23 */
         LinearLayout about = new LinearLayout(this);
         about.setOrientation(LinearLayout.VERTICAL);
         about.setBackground(Ui.cardBackground(this));
         about.setPadding(dp(8), dp(8), dp(8), dp(8));
         Ui.add(content, about, 8);
-        TextView tag = Ui.cardChip(this, Prefs.buildTag(this).replace("SuryaPlay test", "SuryaPlay"));   // the app is SuryaPlay, not "SuryaPlay test" (the launcher label still needs its own change: AndroidManifest / build.gradle, see CATATAN.txt)
-        tag.setTextIsSelectable(true);
+        LinearLayout tag = Ui.wordmark(this, 14, BuildConfig.VERSION_NAME);
+        tag.setBackground(Ui.round(0x29FF1F3D, 0, 0, 0));
+        tag.setPadding(dp(10), dp(6), dp(10), dp(6));
         about.addView(tag, Ui.wrap());
         StringBuilder ids = new StringBuilder();
         for (Profile p : Profile.all()) ids.append(ids.length() == 0 ? "" : ", ").append(p.titleId);
-        TextView t = Ui.small(this, "Title IDs: " + ids + "\nSuryaPlay (MIT nxnative core by seedds). LSFG from Eden (GPL-3.0)." + (BuildConfig.NX_LSFG ? "" : " Built without LSFG."));
+        TextView t = Ui.small(this, "Title IDs: " + ids + "\nSuryaPlay (MIT nxnative core by seedds). LSFG from Eden (GPL-3.0). Fitur Lemon (GPL-3.0), Emu Native/Peanuts Native (GPL-3.0), cheat Mistel (MIT): lihat THIRD_PARTY_NOTICES.md." + (BuildConfig.NX_LSFG ? "" : " Built without LSFG."));
         t.setTextIsSelectable(true);
         Ui.add(about, t, 10);
         updateRow = new Ui.Setting(this, "", "Check for updates", v -> Updater.checkNow(this)).chevron(this);
         about.addView(updateRow.view);
+
+        about.addView(new Ui.Setting(this, "", "Riwayat versi", v -> WhatsNew.showAll(this)).value("Apa yang baru di tiap versi").chevron(this).view);
+
+        about.addView(new Ui.Setting(this, "", "Version history", v -> WhatsNew.showAll(this)).value("What is new in each version").chevron(this).view);
+        /* TAB23: tab Settings, satu grup tampil, tidak menumpuk ke bawah */
+        {
+            final String[] tabNames23 = {"Grafis", "Driver", "Bantuan", "Lanjutan", "Tentang"};
+            final View[][] tabGroups23 = {
+                    {secGrafis23, play, hint},
+                    {secDriver23, sys},
+                    {secBantuan23, help},
+                    {secLanjutan23, adv},
+                    {secTentang23, about}};
+            LinearLayout tabRow23 = new LinearLayout(this);
+            tabRow23.setOrientation(LinearLayout.HORIZONTAL);
+            tabRow23.setPadding(dp(2), dp(4), dp(2), dp(4));
+            HorizontalScrollView tabScroll23 = new HorizontalScrollView(this);
+            tabScroll23.setHorizontalScrollBarEnabled(false);
+            tabScroll23.addView(tabRow23);
+            final TextView[] tabChips23 = new TextView[tabNames23.length];
+            for (int k = 0; k < tabNames23.length; k++) {
+                final int idx23 = k;
+                TextView chip23 = new TextView(this);
+                chip23.setText(tabNames23[k]);
+                chip23.setTextSize(13);
+                chip23.setTypeface(Ui.face(600));
+                chip23.setGravity(Gravity.CENTER);
+                chip23.setMinHeight(dp(48));
+                chip23.setPadding(dp(16), dp(8), dp(16), dp(8));
+                LinearLayout.LayoutParams clp23 = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                clp23.rightMargin = dp(8);
+                chip23.setLayoutParams(clp23);
+                chip23.setOnClickListener(v -> {
+                    settingsTab23 = idx23;
+                    for (int m = 0; m < tabGroups23.length; m++) {
+                        for (View gv23 : tabGroups23[m])
+                            if (gv23 != null) gv23.setVisibility(m == idx23 ? View.VISIBLE : View.GONE);
+                        tabChips23[m].setBackground(Ui.round(m == idx23 ? 0xFFC92A41 : 0xFFFFFFFF, dp(20), 0xFFE3A5AF, dp(1)));
+                        tabChips23[m].setTextColor(m == idx23 ? 0xFFFFFFFF : 0xFF1C2030);
+                    }
+                    if (scrollView != null) scrollView.scrollTo(0, 0);
+                });
+                tabChips23[k] = chip23;
+                tabRow23.addView(chip23);
+            }
+            content.addView(tabScroll23, 1);
+            if (settingsTab23 < 0 || settingsTab23 >= tabNames23.length) settingsTab23 = 0;
+            tabChips23[settingsTab23].performClick();
+        }
         refreshSettings();
     }
 
@@ -1528,17 +2669,23 @@ public final class MainActivity extends Activity {
     /** The settings rows' current values (after a dialog, on resume) */
     private void refreshSettings() {
         if (overlayRow == null) return;
-        updateRow.value("SuryaPlay " + Updater.version(this) + (Updater.available(this) ? "" : " · release app only"));
+        if (updateRow != null) updateRow.value("SuryaPlay " + Updater.version(this) + (Updater.available(this) ? "" : " · release app only"));
         boolean ov = Prefs.overlay(this);
         if (overlayRow.toggle.isChecked() != ov) overlayRow.toggle.setChecked(ov);
         int n = 0;
         for (String[] it : Overlay.ITEMS) if (Prefs.overlayItem(this, it[0])) n++;
         overlayRow.value(ov ? "On · " + n + " of " + Overlay.ITEMS.length + " items" : "Off");
         resRow.value(resLabel());
-        capRow.value(capLabel(Prefs.fpsCap(this)));
-        lsfgRow.value(!BuildConfig.NX_LSFG ? "Not in this build" : Lsfg.on(this) ? "On · " + Lsfg.multiplier(this) + "x" + (Lsfg.find(this) == null ? " · Lossless.dll missing" : "") : "Off");
+        if (opRow != null) opRow.value(Prefs.opModeName(Prefs.opMode(this))); if (dockResRow != null) dockResRow.value(Prefs.windowName(Prefs.windowDocked(this), true)); if (handResRow != null) handResRow.value(Prefs.windowName(Prefs.windowHandheld(this), true)); /* CRASH18 guard null */
+        if (capRow != null) capRow.value(capLabel(Prefs.fpsCap(this)));
+
+        if (presetRow != null) presetRow.value(Preset.label(this));
+        if (scaleRow != null) scaleRow.value(Prefs.resScale(this) + "x");
+        if (gfxRow != null) gfxRow.value(Prefs.gfxModeName(Prefs.gfxMode(this)));
+        if (lsfgRow != null) lsfgRow.value(!BuildConfig.NX_LSFG ? "Not in this build" : Lsfg.on(this) ? "On · " + Lsfg.multiplier(this) + "x" + (Lsfg.find(this) == null ? " · Lossless.dll missing" : "") : "Off");
         GpuDriver.Info d = GpuDriver.selected(this);
-        gpuRow.value(d == null ? "Perangkat" : d.label());
+        if (gpuRow != null) gpuRow.value(d == null ? "Perangkat" : d.label());
     }
 }
+
 

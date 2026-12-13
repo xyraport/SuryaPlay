@@ -18,8 +18,46 @@ final class Prefs {
     static SharedPreferences of(Context c) { return open(c, "launcher"); }
 
     /** The overlay over the game (master switch: the frame rate and the other items top right, Overlay; the build tag top left is always shown); on by default. DM_OVERLAY=0 / 1 in env.txt overrides it for a run. */
+    /* FULLSCREEN11 */
+    static boolean fullscreen(Context c) { try { return of(c).getBoolean("fullscreen", true); } catch (ClassCastException e) { return true; } } /* CRASH18 */
+    static void fullscreen(Context c, boolean on) { of(c).edit().putBoolean("fullscreen", on).commit(); }
+
     static boolean overlay(Context c) { return of(c).getBoolean("overlay", true); }
     static void overlay(Context c, boolean on) { of(c).edit().putBoolean("overlay", on).commit(); }
+    /* GRAFIK13 mode konsol + resolusi per mode + cheat per game */
+    static final String[] OPMODES={"auto","handheld","docked"}, OPMODE_NAMES={"Auto (profil game)","Handheld (720p, hemat)","Docked (1080p, TV)"};
+    static String opMode(Context c){ try { String v=of(c).getString("opmode","auto"); return v==null?"auto":v; } catch (ClassCastException e) { return "auto"; } } /* CRASH18 */
+    static void opMode(Context c,String v){ of(c).edit().putString("opmode",v).commit(); }
+    static String gameOpMode(Context c,String id){ return of(c).getString(gameKey("opmode",id),opMode(c)); }
+    static void gameOpMode(Context c,String id,String v){ put(c,gameKey("opmode",id),v); }
+    static boolean ownOpMode(Context c,String id){ return of(c).contains(gameKey("opmode",id)); }
+    static String opModeName(String v){ int i=java.util.Arrays.asList(OPMODES).indexOf(v); return i<0?v:OPMODE_NAMES[i]; }
+    static String windowDocked(Context c){ try { String v=of(c).getString("window_docked","1920x1080"); return v==null?"1920x1080":v; } catch (ClassCastException e) { return "1920x1080"; } } /* CRASH18 */
+    static void windowDocked(Context c,String v){ of(c).edit().putString("window_docked",v).commit(); }
+    static String windowHandheld(Context c){ try { String v=of(c).getString("window_handheld","1280x720"); return v==null?"1280x720":v; } catch (ClassCastException e) { return "1280x720"; } } /* CRASH18 */
+    static void windowHandheld(Context c,String v){ of(c).edit().putString("window_handheld",v).commit(); }
+    static boolean cheatOn(Context c,String id){ return of(c).getBoolean(gameKey("cheat_on",id),false); }
+    static void cheatOn(Context c,String id,boolean on){ of(c).edit().putBoolean(gameKey("cheat_on",id),on).commit(); }
+    static String cheatText(Context c,String id){ return of(c).getString(gameKey("cheat_text",id),""); }
+    static void cheatText(Context c,String id,String v){ put(c,gameKey("cheat_text",id),v==null||v.trim().isEmpty()?null:v.trim()); }
+    /* LEMON21 fitur Lemon (GPL-3.0) + Emu Native/Peanuts (GPL-3.0), ditulis ulang
+       untuk SuryaPlay: resolution scale 0.5x-2x, mode grafik, statistik main. */
+    static final String[] SCALES={"0.5","0.75","1","1.25","1.5","2"}, SCALE_NAMES={"0.5x (paling ringan)","0.75x","1x (asli game)","1.25x","1.5x","2x (paling tajam)"};
+    static String resScale(Context c){ return of(c).getString("res_scale","1"); }
+    static void resScale(Context c,String v){ of(c).edit().putString("res_scale",v).commit(); }
+    static String gameResScale(Context c,String id){ return of(c).getString(gameKey("res_scale",id),resScale(c)); }
+    static void gameResScale(Context c,String id,String v){ put(c,gameKey("res_scale",id),v); }
+    static boolean ownResScale(Context c,String id){ return of(c).contains(gameKey("res_scale",id)); }
+    static final String[] GFXMODES={"speed","normal","quality"}, GFXMODE_NAMES={"Speed (scale 0.75x)","Normal (scale 1x)","Quality (scale 1.25x)"};
+    static String gfxMode(Context c){ return of(c).getString("gfx_mode","normal"); }
+    static void gfxMode(Context c,String v){ of(c).edit().putString("gfx_mode",v).commit(); resScale(c,"speed".equals(v)?"0.75":"quality".equals(v)?"1.25":"1"); }
+    static String gfxModeName(String v){ int i=java.util.Arrays.asList(GFXMODES).indexOf(v); return i<0?v:GFXMODE_NAMES[i]; }
+    static long playMs(Context c,String id){ return of(c).getLong(gameKey("play_ms",id),0); }
+    static int playCount(Context c,String id){ return of(c).getInt(gameKey("play_count",id),0); }
+    static void sessionStart(Context c,String id){ of(c).edit().putLong(gameKey("session_start",id),System.currentTimeMillis()).putInt(gameKey("play_count",id),playCount(c,id)+1).commit(); }
+    static void sessionEnd(Context c,String id){ long s=of(c).getLong(gameKey("session_start",id),0); if(s<=0) return; long d=Math.min(System.currentTimeMillis()-s,12L*3600*1000); if(d>0) of(c).edit().putLong(gameKey("play_ms",id),playMs(c,id)+d).remove(gameKey("session_start",id)).commit(); }
+    static String playLabel(Context c,String id){ long m=playMs(c,id)/60000; return playCount(c,id)+"x main \u00B7 "+(m<60?m+" menit":(m/60)+" jam "+(m%60)+" menit"); }
+    static String cheatFormat(String s){ if(s==null||s.trim().isEmpty()) return ""; return s.contains("@nsobid")||s.contains("@flag")?"pchtxt":"Atmosphere"; }
 
     /** One item of the overlay (Overlay.ITEMS); all on by default, shown only while the overlay is on */
     static boolean overlayItem(Context c, String key) { return of(c).getBoolean("overlay_" + key, true); }
@@ -28,8 +66,8 @@ final class Prefs {
     /** The game's window size (Game resolution): DM_WINDOW_SIZE for the host (loader.c window_apply), "1920x1080" (Phone 1080p, the default), "original" (the game's own, 2880x1620 in Donkey Kong Bananza) or "1280x720" (Phone 720p: less GPU time a frame). DM_WINDOW_SIZE in env.txt overrides it for a run.
      *  A game whose profile has graphics_scale rows gets the graphics scale and operation mode that give the size instead (Profile.resolutionEnv).
      *  The stored value is the size itself; new sizes go at the end so the list's first entries keep their places. */
-    static final String[] WINDOWS = {"1920x1080", "original", "1280x720"}, WINDOW_NAMES = {"Phone 1080p (1920x1080)", "Original (the game's own size)", "Phone 720p (1280x720)"},
-            WINDOW_SHORT = {"1080p", "Original", "720p"};
+    static final String[] WINDOWS = {"1920x1080", "original", "1280x720", "1440x810", "1152x648"}, WINDOW_NAMES = {"Phone 1080p (1920x1080)", "Original (the game's own size)", "Phone 720p (1280x720)", "Phone 810p (1440x810)", "Phone 648p (1152x648)"},
+            WINDOW_SHORT = {"1080p", "Original", "720p", "810p", "648p"};
     /** A window size's name in the lists, its short name for a settings row (short); the value itself when it is none of WINDOWS (an env.txt-style size) */
     static String windowName(String v, boolean shortName) {
         int i = java.util.Arrays.asList(WINDOWS).indexOf(v);
@@ -48,7 +86,7 @@ final class Prefs {
     static String defaultWindow(Context c, String titleId) {
         if (of(c).contains("window")) return window(c);
         Profile p = Profile.of(titleId);
-        return p != null && java.util.Arrays.asList(WINDOWS).contains(p.window) ? p.window : WINDOWS[0];
+        return p != null && java.util.Arrays.asList(WINDOWS).contains(p.window) ? p.window : Preset.windowDefault(c);   // no manual choice: the preset's default (High = 1080p, as before)
     }
     /** null: back to the default */
     static void gameWindow(Context c, String titleId, String v) { put(c, gameKey("window", titleId), v); }

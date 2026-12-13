@@ -193,7 +193,7 @@ final class Overlay {
         if (s.length() > 0) s.append("\n");
         int a = s.length();
         s.append(t).append("  ");
-        s.setSpan(new ForegroundColorSpan(0xFFE8B84B), a, a + t.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        s.setSpan(new ForegroundColorSpan(0xFF8B8B99), a, a + t.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         s.setSpan(new RelativeSizeSpan(0.82f), a, a + t.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
@@ -248,7 +248,7 @@ final class Overlay {
             s.setSpan(new RelativeSizeSpan(1.65f), a, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             int b = s.length();
             s.append(" FPS");
-            s.setSpan(new ForegroundColorSpan(0xFFE8B84B), b, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            s.setSpan(new ForegroundColorSpan(0xFFFF1F3D), b, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             s.setSpan(new RelativeSizeSpan(0.82f), b, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         if (fps && fresh) { label(s, "FRAME"); s.append(String.format(Locale.ROOT, "%.1f ms", rate[2])); }

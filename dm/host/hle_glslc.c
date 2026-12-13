@@ -6,10 +6,27 @@
 // game itself reads after the call (main+0x9c8a04)
 #include "hle.h"
 #include <sys/stat.h>
+#include <errno.h>
+#include <string.h>
+
+static void mkdir_p(const char *path) {
+    char buf[1024];
+    size_t len = strlen(path);
+    if (len == 0 || len >= sizeof buf) return;
+    memcpy(buf, path, len + 1);
+    for (char *p = buf + 1; *p; p++) {
+        if (*p == '/') { *p = 0; mkdir(buf, 0755); *p = '/'; }
+    }
+    mkdir(buf, 0755);
+}
 
 static void capture(const void *obj) {
     static const char *dir; static int init;
-    if (!init) { init = 1; dir = getenv("DM_GLSLC_CAPTURE"); if (dir) { mkdir(dir, 0755); LOG("glslc: run-time compile outputs are saved to %s", dir); } }
+    if (!init) { init = 1; dir = getenv("DM_GLSLC_CAPTURE");
+#ifdef __ANDROID__
+        if (!dir) dir = "/storage/emulated/0/Android/data/dev.nxnative.android/files/glslc_capture";
+#endif
+        if (dir) { mkdir_p(dir); LOG("glslc: run-time compile outputs are saved to %s", dir); } }
     if (!dir) return;
     const uint8_t *const *res = *(const uint8_t *const *const *)obj;
     if (!res || !res[0] || !res[1] || !res[0][0xc] || res[0][0xd]) return;
@@ -18,7 +35,7 @@ static void capture(const void *obj) {
     uint64_t h = 0xcbf29ce484222325ull; for (uint32_t i = 0; i < n; i++) h = (h ^ out[i]) * 0x100000001b3ull;
     char path[1024]; snprintf(path, sizeof path, "%s/%016llx.glslc", dir, (unsigned long long)h);
     struct stat st; if (!stat(path, &st)) return;
-    FILE *f = fopen(path, "wb"); if (!f) { LOG("[RED] glslc: cannot write %s", path); return; }
+    FILE *f = fopen(path, "wb"); if (!f) { LOG("[RED] glslc: cannot write %s (%s)", path, strerror(errno)); return; }
     fwrite(out, 1, n, f); fclose(f);
     LOG("glslc: saved a run-time compile output %s (%u bytes)", path, n);
 }
@@ -41,6 +58,8 @@ HLE_FORCE("glslcCompile", "run-time GLSL compile (the game's own GLSLC compiles 
     static uint8_t (*orig)(void *);
     if (!orig && !(orig = guest_sym("glslcCompile"))) die("glslcCompile missing");
     uint8_t ok = orig(obj);
-    if (ok) capture(obj);
+    LOG("glslc: compile called, ok=%u", (unsigned)ok);
+
+    capture(obj);
     return ok;
 }

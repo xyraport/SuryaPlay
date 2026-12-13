@@ -293,7 +293,7 @@ def split_shaders(a, g, vdir, pkg, parts=None):   # parts: the version's (romfs,
         for f in ('shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv'):
             if (g.dir / f).is_file() and (g.dir / f).read_bytes() != (tmp / f).read_bytes():
                 print(f'shaders: the dump\'s {f} differs from the profile\'s ({len(have - want)} shaders more); the library is the profile\'s, its shaders found in the package by key')
-    shutil.rmtree(pkg, ignore_errors=True); (tmp / 'pkg').rename(pkg)
+    shutil.rmtree(pkg, ignore_errors=True); (tmp / 'pkg').replace(pkg)
     for f in tmp.iterdir(): f.replace(pkg.with_name(f.name))
     tmp.rmdir()
 
@@ -322,7 +322,7 @@ def pack_shaders(a, g, work, out, vdir, parts=None):
     for f in (VK_LIB, dmsh_chain.STAMP):
         s_, d_ = lib / f, dst / f
         if d_.is_file() and d_.stat().st_size == s_.stat().st_size and d_.stat().st_mtime_ns == s_.stat().st_mtime_ns: continue
-        tmp = d_.with_name(f + '.partial'); shutil.copy2(s_, tmp); tmp.rename(d_)
+        tmp = d_.with_name(f + '.partial'); shutil.copy2(s_, tmp); tmp.replace(d_)
     others = sorted(o.name for o in (out / 'shaders').iterdir() if o.name != name and o.name.startswith(VK_PREFIX) and o.is_dir())
     if others:   # kept: another APK (the test and the play app, an older build) may load one of them from this pack; delete by hand to save the space
         print(f'shaders: kept the libraries of other versions in {out / "shaders"}: {", ".join(others)} (about 350 MB each)')
@@ -394,7 +394,7 @@ def main():
                 *[('aoc', f'{tid - app - 0x1000}\t{rel(p)}') for tid, p in sorted(dlc.items())],
                 *([('shaders', shaders.relative_to(out).as_posix())] if shaders else []), ('packer', commit())]
         tmp = out / 'pack.tsv.partial'
-        tmp.write_text(''.join(f'{k}\t{v}\n' for k, v in rows), encoding='utf-8'); tmp.rename(out / 'pack.tsv')
+        tmp.write_text(''.join(f'{k}\t{v}\n' for k, v in rows), encoding='utf-8'); tmp.replace(out / 'pack.tsv')
         size = sum(f.stat().st_size for f in out.rglob('*') if f.is_file())
     except (Error, pack_dump.Error) as e: sys.exit(f'[RED] {e}')
     print(f'done: {out} ({size / 2**20:.1f} MiB); RomFS {rel(romfs)} and {len(dlc)} DLC stay in the game folder')

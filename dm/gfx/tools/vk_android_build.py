@@ -34,6 +34,23 @@
 #   _vk_build.json (each key's status), and a summary on stdout: counts, failure reasons, what the device must support
 import ast, collections, concurrent.futures as cf, ctypes, hashlib, json, mmap, os, re, shutil, struct, subprocess, sys, tempfile, threading
 HERE = os.path.dirname(os.path.abspath(__file__)); GFX = os.path.dirname(HERE)
+
+
+_pread_lock = threading.Lock()
+
+
+def _pread(fd, n, off):
+    '''os.pread, which Windows lacks: seek+read under a lock (threads may share one fd).'''
+    if hasattr(os, 'pread'):
+        return os.pread(fd, n, off)
+    with _pread_lock:
+        os.lseek(fd, off, os.SEEK_SET)
+        out = bytearray()
+        while len(out) < n:
+            chunk = os.read(fd, n - len(out))
+            if not chunk: break
+            out += chunk
+        return bytes(out)
 sys.path.insert(0, HERE)
 import dmsh_chain, dmsh_abi as abi, dmsh_ampere, tool_lock, vk_android_spv as spv, vk_android_delta as delta
 
@@ -148,9 +165,13 @@ def spirv_validator(path):
     """→ a function SPIR-V bytes → None when valid for Vulkan 1.3, else the first error line: SPIRV-Tools in this process (a .so / .dylib), else spirv-val as a program"""
     if is_lib(path): return SpirvValLib(path)
     def run(data):
-        with tempfile.NamedTemporaryFile(suffix='.spv', dir=os.environ.get('WORK')) as f:
-            f.write(data); f.flush()
+        f = tempfile.NamedTemporaryFile(suffix='.spv', dir=os.environ.get('WORK'), delete=False)
+        try:
+            f.write(data); f.close()
             r = subprocess.run([path, '--target-env', 'vulkan1.3', f.name], capture_output=True, text=True)
+        finally:
+            try: os.unlink(f.name)
+            except OSError: pass
         return None if r.returncode == 0 else ((r.stderr.strip() or r.stdout.strip() or f'exit {r.returncode}').splitlines() or ['spirv-val failed'])[0]
     run.version = (subprocess.run([path, '--version'], capture_output=True, text=True).stdout.strip().splitlines() or ['unknown'])[0]
     return run
@@ -853,7 +874,7 @@ else:   # in the result folder: a killed build's leftovers go with the next run
 packs = {}
 def _rec(name, k):
     fd, offs = packs[name]
-    return os.pread(fd, offs[k + 1] - offs[k], offs[k])
+    return _pread(fd, offs[k + 1] - offs[k], offs[k])
 if todo:   # each record checked against its key, and found by it when the package is not the one the map was made from (locate)
     try: _bins = sorted(n for n in os.listdir(dm_dir) if n.endswith('.bin'))
     except OSError as e: sys.exit(f'[RED] shader package {dm_dir}: {e}')

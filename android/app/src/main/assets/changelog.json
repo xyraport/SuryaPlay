@@ -1,0 +1,32 @@
+{
+  "versions": [
+    {
+      "version": "1.0.2",
+      "date": "2026-12-13",
+      "changes": [
+        "Story of Seasons: Grand Bazaar (1.5.0) is now playable: menu and gameplay at about 30 fps with the Turnip driver.",
+        "Indonesian language mod for Grand Bazaar: import the mod zip from the game's Mods menu; keep the game language on English.",
+        "New light Library and Settings design, wider in-game side panel with readable labels.",
+        "New Full screen toggle (Settings > Graphics & Performance), on by default.",
+        "New console mode settings: Auto / Handheld / Docked, with separate docked (1080p) and handheld (720p) resolutions, also per game.",
+        "New Cheats menu per game (Atmosphere-style codes). Note: the host does not apply cheats in-game yet.",
+        "Fixed garbled icons and text (encoding), unreadable hero text, and white-on-white side panel text.",
+        "MotoGP 19, 20 and 24 remain supported; Grand Bazaar DLC is not included yet."
+      ]
+    },
+    {
+      "version": "1.0.1",
+      "date": "2026-12-13",
+      "changes": [
+        "Story of Seasons: Grand Bazaar (1.5.0) is now playable: menu and gameplay at about 30 fps with the Turnip driver.",
+        "Indonesian language mod for Grand Bazaar: import the mod zip from the game's Mods menu; keep the game language on English.",
+        "New light Library and Settings design, wider in-game side panel with readable labels.",
+        "New Full screen toggle (Settings > Graphics & Performance), on by default.",
+        "New console mode settings: Auto / Handheld / Docked, with separate docked (1080p) and handheld (720p) resolutions, also per game.",
+        "New Cheats menu per game (Atmosphere-style codes). Note: the host does not apply cheats in-game yet.",
+        "Fixed garbled icons and text (encoding), unreadable hero text, and white-on-white side panel text.",
+        "MotoGP 19, 20 and 24 remain supported; Grand Bazaar DLC is not included yet."
+      ]
+    }
+  ]
+}

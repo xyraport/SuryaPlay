@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Versi satu warna (notifikasi, ikon tema). Salin android:width/height asli jika berbeda. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-android:width="108dp"
-android:height="108dp"
-android:viewportWidth="108"
-android:viewportHeight="108">
-<path
-    android:fillColor="#FFFFFFFF"
-    android:pathData="M54,18 L85,36 L85,72 L54,90 L23,72 L23,36 Z" />
-<path
-    android:fillColor="#FF000000"
-    android:pathData="M48,42 L68,54 L48,66 Z" />
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M54,6 L96,30 L96,78 L54,102 L12,78 L12,30 Z M54,20 L84,37 L84,71 L54,88 L24,71 L24,37 Z M46,40 L74,54 L46,68 Z" />
 </vector>

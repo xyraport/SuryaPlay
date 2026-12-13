@@ -58,7 +58,7 @@ public final class HexaPlayBackgroundView extends View implements Choreographer.
             boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
             bgWash.setShader(new LinearGradient(
                 0f, 0f, w * 0.85f, h,
-                night ? new int[]{0xFF070B14, 0xFF0C1526, 0xFF070B14} : new int[]{0xFFF1F5F9, 0xFFE2E8F0, 0xFFF1F5F9},
+                night ? new int[]{0xFFF3F4F7, 0xFF0C1526, 0xFFF3F4F7} : new int[]{0xFFF1F5F9, 0xFFE2E8F0, 0xFFF1F5F9},
                 new float[]{0f, 0.55f, 1f},
                 Shader.TileMode.CLAMP
             ));
