@@ -1,190 +1,224 @@
-<div align="center">
+<h1 align="center">SuryaPlay</h1>
 
-# SuryaPlay
+<p align="center"><strong>Your own games, running natively on your Android phone.</strong></p>
 
-Your own games, running natively on your Android phone.
+<p align="center">
+  <a href="https://github.com/xyraport/SuryaPlay/releases"><img alt="Release" src="https://img.shields.io/badge/release-1.0.2-brightgreen"></a>
+  <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Android%2010%2B-green">
+</p>
 
-![release](https://img.shields.io/badge/release-1.0.0-brightgreen)
-![license](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
-![platform](https://img.shields.io/badge/platform-Android%2010%2B-green)
+<p>SuryaPlay is an Android game launcher and native port host. It is a modified fork of Banana Native and nxnative, created to bring supported games to Android with a phone-first interface, per-game settings, and performance-focused graphics options.</p>
 
-[![Facebook](https://img.shields.io/badge/FACEBOOK-blue?style=for-the-badge)](https://www.facebook.com/profile.php?id=61596821867735)
-[![Support me on Saweria](https://img.shields.io/badge/SUPPORT%20ME-SAWERIA-orange?style=for-the-badge)](https://saweria.co/komarnadi)
+<p>The current release is available on the <a href="https://github.com/xyraport/SuryaPlay/releases">Releases page</a>.</p>
 
-</div>
+<blockquote>
+<p><strong>Note:</strong> SuryaPlay is in active development. It is not affiliated with Nintendo or any game publisher or developer. Android 10 (API 29) installations are permitted by this build, but Android 10 has not yet been tested on a physical device.</p>
+</blockquote>
 
-> [!NOTE]
-> SuryaPlay is in active development. The current build is on the
-> [releases page](https://github.com/xyraport/SuryaPlay/releases). It is
-> not affiliated with Nintendo or any game owner. Android 10 (API 29)
-> installs are allowed from this build, but have not been tested on a
-> real Android 10 phone yet.
+<h2>Overview</h2>
 
-## Contents
+<p>SuryaPlay is not an emulator. A supported game runs its original ARM64 code directly on the phone's processor, while SuryaPlay provides the console operating-system services it requires and presents its graphics through Vulkan.</p>
 
-[What it is](#what-it-is) | [Supported games](#supported-games) |
-[Features](#features) | [What you need](#what-you-need) |
-[Getting started](#getting-started) | [Settings worth knowing](#settings-worth-knowing) |
-[FAQ](#faq) | [Building](#building) | [Contributing](#contributing) |
-[Credits and license](#credits-and-license)
+<p>Shaders are translated in advance and supplied through an imported pack. This allows the phone to focus on gameplay instead of compiling shaders during play.</p>
 
-## What it is
+<p>The launcher features a light, phone-first library with cover art, tabbed settings, per-game profiles, a performance overlay with frame-time information, and a customizable virtual gamepad.</p>
 
-SuryaPlay is not an emulator. A game you own runs with its own ARM64 code
-directly on your phone's CPU, while SuryaPlay answers the console OS
-services it calls and replays its graphics on Vulkan. Shaders are
-translated ahead of time into a pack you import, so the phone spends its
-time playing, not compiling.
+<h2>Supported Games</h2>
 
-The launcher is built for phones: a dark library with cover art, grouped
-settings, per-game profiles, a performance overlay with a frame-time
-graph, and a virtual gamepad you can move, resize, and fade.
+<p>The following status reflects testing on the development device. Games that are not listed have not been tested and should not be assumed to work.</p>
 
-<!-- Screenshot placeholder: add docs/screenshot-library.png and
-     docs/screenshot-overlay.png, then uncomment:
-![Library](docs/screenshot-library.png)
-![In game](docs/screenshot-overlay.png)
--->
+<table>
+<thead>
+<tr>
+<th>Game</th>
+<th>Title ID</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MotoGP 19</td>
+<td><code>01004B800D0E8000</code></td>
+<td>Playable at approximately 60 FPS. Career livery has been fixed and verified.</td>
+</tr>
+<tr>
+<td>MotoGP 20</td>
+<td><code>01001FA00FBBC000</code></td>
+<td>Playable with known issues.</td>
+</tr>
+<tr>
+<td>MotoGP 24</td>
+<td><code>010040401D564000</code></td>
+<td>Playable at approximately 50 FPS. Update 1.0.5 is supported, and official liveries have been verified.</td>
+</tr>
+<tr>
+<td>Story of Seasons: Grand Bazaar</td>
+<td><code>0100DAE01E4C8000</code></td>
+<td>Playable at 30 FPS, the game's native frame-rate cap. Update 1.5.0 is supported.</td>
+</tr>
+</tbody>
+</table>
 
-## Supported games
+<h2>Key Features</h2>
 
-Honest status on the tested device. Anything not listed is untested.
+<ul>
+<li>Light, phone-first launcher with a searchable game library</li>
+<li>Tabbed Settings interface with global and per-game options</li>
+<li>Docked mode at 1920 x 1080 and handheld mode at 1280 x 720</li>
+<li>Resolution scale options, available globally and per game</li>
+<li>Per-game graphics profiles and frame-rate limits</li>
+<li>Custom GPU driver selection, including Turnip drivers</li>
+<li>Performance overlay with FPS, frame-time, GPU, CPU, battery, temperature, and RAM information</li>
+<li>Customizable virtual gamepad with adjustable position, size, and opacity</li>
+<li>Physical controller support</li>
+<li>Per-game mod management with import, enable, disable, and ordering controls</li>
+<li>Language mod support through <strong>Import Mod</strong></li>
+<li>Save backup support</li>
+<li>Built-in changelog and FAQ</li>
+<li>Share-log function for submitting useful bug reports</li>
+</ul>
 
-| Game | Title ID | Status |
-| --- | --- | --- |
-| MotoGP 19 | `01004B800D0E8000` | Playable, about 60 fps. Career livery fixed and verified. |
-| MotoGP 20 | `01001FA00FBBC000` | Playable with known issues, see below. |
+<h2>System Requirements</h2>
 
-### Known issues
+<ul>
+<li>64-bit Android phone running Android 10 (API 29) or newer</li>
+<li>12 GB of RAM recommended for heavier titles</li>
+<li>A legally obtained dump of a supported game that you own</li>
+<li>A game pack prepared on a PC, or a supported dump folder or <code>.nup</code> file</li>
+<li>Sufficient free storage for the game and its imported pack</li>
+</ul>
 
-- MotoGP 20: the Career rider suit renders black (bike livery is fine).
-- MotoGP 20: faces look pale in the pre-race scene; normal in race.
-- MotoGP 20: heavy performance, roughly 20-27 fps in race, down to
-  about 7 fps in the pit, severe drops when the rider falls.
-- MotoGP 20: renders at 1280x720; wider fullscreen is not available.
-- MotoGP 20: the game name may show corrupted characters in the library.
-- Preparing a pack on the phone is not reliable yet. Prepare on PC and
-  use **Import pack**; that is the supported path.
+<p>Android 10 support is new and has not yet been verified on a physical Android 10 device.</p>
 
-## Features
+<h2>Tested Device</h2>
 
-- Dark, phone-first launcher with a game library, search, and per-game
-  settings and profiles.
-- Performance overlay: FPS, frame-time graph, frame/GPU/CPU times,
-  battery, temperature, and RAM, in one small panel.
-- Virtual gamepad with editable layout, size, and opacity, plus
-  physical controller support.
-- Per-game graphics profiles (render scale, shadows, anti-aliasing,
-  ambient occlusion, frame-rate cap) baked into the pack, so a shared
-  pack plays the same on every phone.
-- Mods: per-game mod folders with import, enable/disable, and ordering.
-- Custom GPU driver selection (for example Turnip) per game.
-- Share-log button for bug reports.
+<table>
+<thead>
+<tr>
+<th>Device</th>
+<th>Processor and GPU</th>
+<th>Drivers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Redmi Turbo 3 / Poco F6</td>
+<td>Snapdragon 8s Gen 3, Adreno 735</td>
+<td>Turnip and system Adreno driver</td>
+</tr>
+</tbody>
+</table>
 
-## What you need
+<p>Other ARM64 Android phones may work, but compatibility is not guaranteed until tested.</p>
 
-- A 64-bit Android phone, Android 10 (API 29) or newer. Android 10 support is new and untested on a real Android 10 phone yet; reports welcome. 12 GB RAM is
-  recommended for the heavier titles.
-- A dump of a game you own, prepared into a pack on a PC, or a dump
-  folder / `.nup` file to add directly.
-- Free storage for the game and its pack (several GB per title).
+<h2>Your Games</h2>
 
-Tested device:
+<p>SuryaPlay does not include any games. You must provide a dump of a game that you legally own.</p>
 
-| Device | SoC / GPU | Driver |
-| --- | --- | --- |
-| Redmi Turbo 3 / Poco F6 | Snapdragon 8s Gen 3, Adreno 735 | Turnip and system Adreno driver |
+<p>This project does not provide game files, updates, DLC, encryption keys, or firmware, and it does not link to sources for them. Saved data is stored separately for each title in the application's storage.</p>
 
-Other arm64 phones may work but are untested.
+<h2>Getting Started</h2>
 
-## Your games
+<ol>
+<li>Download and install the SuryaPlay APK from the Releases page.</li>
+<li>When updating, install the new APK over the existing version. Do not uninstall SuryaPlay first, as doing so may remove your library, imported packs, and saved data.</li>
+<li>Open SuryaPlay and select <strong>Add game</strong>.</li>
+<li>Select <strong>Import pack</strong> and choose a pack prepared on your PC, or add a supported dump folder or <code>.nup</code> file.</li>
+<li>Wait until the game is marked <strong>Ready</strong>, then select it to start playing.</li>
+<li>To use a language mod, import it through <strong>Import Mod</strong> and keep the in-game language set to the language replaced by the mod.</li>
+</ol>
 
-SuryaPlay ships no games. You bring a dump of a game you own; this
-project provides no game files, updates, DLC, keys, or firmware, and
-does not link to any. Saves live in the app's own storage, per title.
+<h2>Recommended Settings</h2>
 
-## Getting started
+<p><strong>Console mode:</strong> Docked mode renders at 1920 x 1080, while handheld mode renders at 1280 x 720. This can be configured globally or individually for each game.</p>
 
-1. Install the SuryaPlay APK from the releases page.
-2. Open SuryaPlay and tap **Add game**.
-3. Pick **Import pack** and select the pack prepared on your PC, or add
-   a dump folder / `.nup` of a game you own.
-4. Wait for the game to show **Ready**, then tap it to play.
+<p><strong>Resolution scale:</strong> This setting multiplies the game's rendering resolution. Lowering it is usually the most effective first step when a game is too demanding.</p>
 
-## Settings worth knowing
+<p><strong>Graphics profile:</strong> Per-game graphics options are available from each game's settings page.</p>
 
-- **Graphics profile**: per game, under the game's settings. Lower
-  render scale first if a title is heavy; it costs the least detail.
-- **Frame-rate cap**: per game. A stable 30 often feels better than a
-  swinging 40.
-- **GPU driver**: per game. Try Turnip if the system driver glitches,
-  and the system driver if Turnip does.
-- **Overlay**: toggle and reset under Settings; the panel can be moved
-  out of the way of the gamepad.
-- **Share log**: in Settings, for attaching to a bug report.
+<p><strong>Frame-rate limit:</strong> A stable frame rate generally provides a better experience than an unstable higher frame rate. Some games impose their own limit; Story of Seasons: Grand Bazaar is capped at 30 FPS by the game itself.</p>
 
-## FAQ
+<p><strong>GPU driver:</strong> A custom driver can be selected for each game. If the system driver produces graphical problems, try Turnip. If Turnip causes problems, try the system driver.</p>
 
-**Is this an emulator?**
-No. The game's own code runs natively on the phone; SuryaPlay provides
-the OS services and the Vulkan graphics layer around it.
+<p><strong>Performance overlay:</strong> The overlay can be enabled, disabled, moved, and reset from Settings.</p>
 
-**Where do I get games or keys?**
-Nowhere here. Use dumps of games you own. Requests for game files or
-keys are closed without discussion.
+<p><strong>Share log:</strong> Use this option when reporting a problem so that the report includes useful diagnostic information.</p>
 
-**Why is MotoGP 20 slower than MotoGP 19?**
-It is heavier on the host right now; see Known issues. The light
-profile in its pack is the current best trade-off.
+<h2>Known Issues</h2>
 
-**The Career suit is black in MotoGP 20. Fix?**
-Known issue, under investigation. MotoGP 19's equivalent bug is fixed.
+<ul>
+<li>Fullscreen mode is not working yet.</li>
+<li>Cheats are not active in-game yet.</li>
+<li>Story of Seasons: Grand Bazaar may flicker or display graphical artifacts when using the Qualcomm or system driver. A Turnip driver is recommended.</li>
+<li>Story of Seasons: Grand Bazaar DLC is not included yet.</li>
+<li>Story of Seasons: Grand Bazaar is limited to 30 FPS by the game itself. Increasing the frame-rate setting will not exceed this limit.</li>
+<li>In MotoGP 20, the Career rider suit may render black, although the motorcycle livery is displayed correctly.</li>
+<li>In MotoGP 20, faces may appear pale during the pre-race scene but appear normal during the race.</li>
+<li>MotoGP 20 performance may fall to approximately 20-27 FPS during races, around 7 FPS in the pit area, and lower when the rider falls.</li>
+<li>MotoGP 20 currently renders at 1280 x 720, and a wider fullscreen presentation is not available.</li>
+<li>The MotoGP 20 game name may display corrupted characters in the library.</li>
+<li>Custom Career suits in MotoGP 24 may render with noise or appear black or grey.</li>
+<li>Preparing a pack directly on the phone is not reliable yet. Preparing the pack on a PC and using <strong>Import pack</strong> is the supported method.</li>
+</ul>
 
-**Can I prepare a pack on the phone?**
-Not reliably yet. Prepare on PC, then Import pack.
+<h2>Frequently Asked Questions</h2>
 
-**My game is not listed.**
-Then it is untested. Profiles are added per title; see Contributing.
+<p><strong>Is SuryaPlay an emulator?</strong></p>
+<p>No. The game's original code runs natively on the phone. SuryaPlay provides the operating-system services and Vulkan graphics layer required by the game.</p>
 
-## Building
+<p><strong>Where can I obtain games or keys?</strong></p>
+<p>SuryaPlay does not provide games, keys, firmware, or links to them. You must use a dump of a game that you legally own. Requests for game files or keys will be closed.</p>
 
-Requirements: JDK 21, Android SDK/NDK, and the packer stage
-(`-PnxPackStage`). Gradle runs from `android/app`, not the repo root.
+<p><strong>Why is Story of Seasons: Grand Bazaar limited to 30 FPS?</strong></p>
+<p>The game has a native 30 FPS cap. Increasing SuryaPlay's frame-rate setting cannot exceed the limit imposed by the game.</p>
 
-```powershell
-cd android\app
-.\gradlew.bat assembleDebug -PnxPackStage=<path-to-stage> -PnxGames="040074A01BF12000,01001FA00FBBC000,01004B800D0E8000" "-PnxVersion=1.0.0" "-PnxVersionCode=100"
-```
+<p><strong>Why does Story of Seasons: Grand Bazaar flicker?</strong></p>
+<p>This is a known issue when using the Qualcomm or system driver. A Turnip driver is recommended for the best experience.</p>
 
-- `-PnxGames` lists the title IDs compiled into the APK, one host
-  library per game. Quote the value in PowerShell, and quote
-  `-PnxVersion=1.0.0` too, or PowerShell splits it.
-- Version 1.0.0, versionCode 100.
-- Sign release builds with your own keystore kept outside the
-  repository. Never commit a keystore or its passwords.
+<p><strong>Why is MotoGP 20 slower than MotoGP 19?</strong></p>
+<p>MotoGP 20 places a heavier load on the host. Its current light graphics profile provides the best available balance between performance and visual quality.</p>
 
-## Contributing
+<p><strong>Why is the Career suit black in MotoGP 20?</strong></p>
+<p>This is a known issue and remains under investigation. The equivalent issue in MotoGP 19 has been fixed.</p>
 
-Bug reports with a shared log and the exact title/version help most.
-New game profiles, host fixes, and launcher work are welcome; keep
-per-game values in the game profile, not in code. See
-`CONTRIBUTING.md`.
+<p><strong>Can I prepare a game pack on my phone?</strong></p>
+<p>This is not reliable yet. Prepare the pack on a PC, then transfer and import it using <strong>Import pack</strong>.</p>
 
-## Credits and license
+<p><strong>What if my game is not listed?</strong></p>
+<p>The game has not been tested. Support is added through individual game profiles, so an unlisted title should not be assumed to work.</p>
 
-SuryaPlay is a modified fork of the nxnative / Banana Native codebase:
-nxnative by seedds; Banana Native by moceure and contributors. Upstream
-copyright notices are kept intact.
+<h2>Building from Source</h2>
 
-The Android APK as a whole is GPL-3.0-or-later, because it contains
-GPL-3.0-or-later components (the LSFG frame-generation port and the
-shader translator library). The original nxnative files keep their MIT
-license. See `LICENSE` and `android/NOTICE.md` for the exact split.
-The bundled Orbitron font is under the SIL Open Font License 1.1.
+<p>Building SuryaPlay requires JDK 21, the Android SDK and NDK, and the packer stage supplied through <code>-PnxPackStage</code>. Gradle must be run from the <code>android/app</code> directory.</p>
 
-## Disclaimer
+<pre><code>cd android\app
+.\gradlew.bat assembleDebug "-PnxPackStage=&lt;path-to-stage&gt;" "-PnxGames=01004B800D0E8000,01001FA00FBBC000,010040401D564000,0100DAE01E4C8000" "-PnxVersion=1.0.2" "-PnxVersionCode=102"</code></pre>
 
-SuryaPlay is an unofficial, independent project. It is not affiliated
-with, endorsed by, or connected to Nintendo, Milestone, or the owners
-of MotoGP or any other game. Game names appear only to describe
-compatibility. No game logos or artwork are included.
+<p>The <code>-PnxGames</code> property lists the title IDs compiled into the APK, with one host library created for each game. In PowerShell, quote this value and the version properties to prevent them from being split into separate arguments.</p>
+
+<p>The current version is 1.0.2, with version code 102.</p>
+
+<p>Release builds should be signed with your own keystore, stored outside the repository. Never commit a keystore or its passwords.</p>
+
+<h2>Contributing</h2>
+
+<p>Useful bug reports should include a shared log, the exact game title and version, the device model, and the GPU driver being used.</p>
+
+<p>Contributions involving new game profiles, host fixes, and launcher improvements are welcome. Per-game values should remain in the relevant game profile rather than being added directly to the code. Please read <code>CONTRIBUTING.md</code> before submitting changes.</p>
+
+<h2>Credits and License</h2>
+
+<p>SuryaPlay is a modified fork of the nxnative and Banana Native codebase. nxnative was created by seedds, and Banana Native was created by moceure and its contributors. Upstream copyright notices remain intact.</p>
+
+<p>The Android APK as a whole is distributed under GPL-3.0-or-later because it contains GPL-3.0-or-later components, including the LSFG frame-generation port and the shader translator library. The original nxnative files retain their MIT license.</p>
+
+<p>See <code>LICENSE</code>, <code>android/NOTICE.md</code>, and <code>THIRD_PARTY_NOTICES.md</code> for the complete licensing terms and third-party credits.</p>
+
+<p>The bundled Chakra Petch and Orbitron fonts are distributed under the SIL Open Font License 1.1.</p>
+
+<h2>Disclaimer</h2>
+
+<p>SuryaPlay is an unofficial and independent project. It is not affiliated with, endorsed by, or connected to Nintendo, Milestone, Marvelous, or the owners of MotoGP, Story of Seasons, or any other game.</p>
+
+<p>Game names are used only to describe compatibility. No game logos or artwork are included.</p>
