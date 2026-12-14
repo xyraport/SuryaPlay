@@ -3,7 +3,7 @@
 <p align="center"><strong>Your own games, running natively on your Android phone.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/xyraport/SuryaPlay/releases"><img alt="Release" src="https://img.shields.io/badge/release-1.0.2-brightgreen"></a>
+  <a href="https://github.com/xyraport/SuryaPlay/releases"><img alt="Release" src="https://img.shields.io/badge/release-1.0.3-brightgreen"></a>
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%2010%2B-green">
   <a href="https://www.facebook.com/profile.php?id=61596821867735"><img alt="Facebook" src="https://img.shields.io/badge/Facebook-Xyraa-1877F2"></a>
   <a href="https://saweria.co/komarnadi"><img alt="Support me on Saweria" src="https://img.shields.io/badge/Support%20me%20on-Saweria-orange"></a>
@@ -189,16 +189,24 @@
 <p><strong>What if my game is not listed?</strong></p>
 <p>The game has not been tested. Support is added through individual game profiles, so an unlisted title should not be assumed to work.</p>
 
+<p><strong>My phone is Vulkan 1.1. Can I play?</strong></p>
+<p>The host still needs a Vulkan 1.3 or newer driver. A phone whose system driver is Vulkan 1.1 can work when a compatible custom driver, such as Turnip for a supported Adreno GPU, is selected. Version 1.0.2 blocked these phones by checking only the system version; 1.0.3 checks the driver that will actually run the game. Without a compatible Vulkan 1.3 driver, the readiness check will explain what is missing.</p>
+
+<p><strong>How should I update SuryaPlay?</strong></p>
+<p>Install the new APK over the existing app. Do not uninstall SuryaPlay first, so the library, imported packs, settings and saves stay in place.</p>
+
+<p><strong>A game says No pack. What should I check?</strong></p>
+<p>No pack means SuryaPlay cannot read <code>pack.tsv</code> from the recorded folder. After reinstalling the app, check Android All files access first, then check that the pack folder still exists. Do not delete or re-import a complete pack before checking access and its path.</p>
 <h2>Building from Source</h2>
 
 <p>Building SuryaPlay requires JDK 21, the Android SDK and NDK, and the packer stage supplied through <code>-PnxPackStage</code>. Gradle must be run from the <code>android/app</code> directory.</p>
 
 <pre><code>cd android\app
-.\gradlew.bat assembleDebug "-PnxPackStage=&lt;path-to-stage&gt;" "-PnxGames=01004B800D0E8000,01001FA00FBBC000,010040401D564000,0100DAE01E4C8000" "-PnxVersion=1.0.2" "-PnxVersionCode=102"</code></pre>
+.\gradlew.bat assembleDebug "-PnxPackStage=&lt;path-to-stage&gt;" "-PnxGames=01004B800D0E8000,01001FA00FBBC000,010040401D564000,0100DAE01E4C8000" "-PnxVersion=1.0.3" "-PnxVersionCode=103"</code></pre>
 
 <p>The <code>-PnxGames</code> property lists the title IDs compiled into the APK, with one host library created for each game. In PowerShell, quote this value and the version properties to prevent them from being split into separate arguments.</p>
 
-<p>The current version is 1.0.2, with version code 102.</p>
+<p>The current version is 1.0.3, with version code 103.</p>
 
 <p>Release builds should be signed with your own keystore, stored outside the repository. Never commit a keystore or its passwords.</p>
 
