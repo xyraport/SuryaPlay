@@ -1483,19 +1483,22 @@ protected void onCreate(Bundle saved) {
     private void showFaq() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        faq(box, "About this release", "SuryaPlay for MotoGP 19, 20, 24 and Story of Seasons: Grand Bazaar. Here is how to add a game, the new features, and the known issues in this release.");
-        faq(box, "How do I add a game?", "Use Add game, then pick your dump folder (the one containing base/, and updates/ if present) or your game .nup file. The recommended release path is Import pack: a pack built on PC, imported on the phone.");
-        faq(box, "Grand Bazaar", "Playable at about 30 fps on the Turnip T31 driver. On the system Qualcomm driver the boot scene can stay black until the menu and gameplay can flicker; use Turnip for now. The 8 DLC packs are not included yet.");
+        faq(box, "About SuryaPlay 1.0.3", "SuryaPlay supports MotoGP 19, MotoGP 20, MotoGP 24 and Story of Seasons: Grand Bazaar. Version 1.0.3 is a fix update for phones whose system Vulkan is 1.1 but whose selected Turnip driver provides Vulkan 1.3 or newer.");
+        faq(box, "Updating from 1.0.2", "Install the 1.0.3 APK over the existing app. Do not uninstall SuryaPlay first, so the library, imported packs, settings and saves stay in place.");
+        faq(box, "My phone is Vulkan 1.1. Can I play?", "The host still needs a Vulkan 1.3 or newer driver. A phone whose system driver is Vulkan 1.1 can work when a compatible custom driver, such as Turnip for a supported Adreno GPU, is selected. Version 1.0.2 blocked these phones by checking only the system version; 1.0.3 checks the driver that will actually run the game. Without a compatible Vulkan 1.3 driver, the readiness check will explain what is missing.");
+        faq(box, "Which GPU driver should I use?", "A driver can be selected globally or per game. If the system driver flickers, stays black or is older than Vulkan 1.3, try a compatible Turnip driver. If a custom driver causes problems on a phone with a newer system driver, try System again. The best driver depends on the GPU and game.");
+        faq(box, "How do I add a game?", "Use Add game, then pick your dump folder (the one containing base/, and updates/ if present) or your game .nup file. The recommended release path is Import pack: a pack built on PC, imported on the phone. Preparing a pack directly on the phone is not reliable yet.");
+        faq(box, "A game says No pack", "No pack means SuryaPlay cannot read pack.tsv from the recorded folder. After reinstalling the app, check Android All files access first, then check that the pack folder still exists. Do not delete or re-import a complete pack before checking access and its path.");
+        faq(box, "Grand Bazaar", "Playable at about 30 fps, the game's own limit, with a Turnip driver. On the system Qualcomm driver the boot scene can stay black until the menu and gameplay can flicker; use Turnip for now. DLC is not included yet.");
         faq(box, "Indonesian language mod (Grand Bazaar)", "Open the game menu, then Mods, then Import the Indonesian mod zip and keep it enabled. Keep the game language on English; the mod replaces the English text.");
-        faq(box, "Full screen and docked mode", "Settings, then Graphics & Performance: Full screen toggle (on by default), console mode Auto / Handheld / Docked, and separate docked (1080p) and handheld (720p) resolutions. Console mode can also be set per game in Game settings.");
-        faq(box, "Cheats", "Each game has a Cheats menu (Atmosphere-style codes) in Game settings. Note: the host does not apply cheats in-game yet, so codes are only stored for now.");
-        faq(box, "What has been fixed", "\u2022 New light Library and Settings design; wider in-game side panel, labels no longer cut off.\n\u2022 Fixed garbled icons and text, unreadable hero text, and white-on-white panel text.\n\u2022 MotoGP 19: Career liveries fixed, rider suit and bike show in color.");
-        faq(box, "Known issues (MotoGP 20 and 24)", "\u2022 The rider suit still shows black in Career mode.\n\u2022 Rider faces look pale white in pre-race scenes; during races they look normal.\n\u2022 Performance is still heavy and can drop hard in pit scenes or when a rider crashes.\n\u2022 Fullscreen 1600x720 is not available yet.\n\u2022 MotoGP 24: noisy custom Career suit, some mod liveries grey.");
+        faq(box, "Console mode and resolution", "Settings, then Graphics & Performance: console mode Auto / Handheld / Docked, separate docked (1080p) and handheld (720p) resolutions, and resolution scale. Console mode and resolution can also be set per game. Fullscreen is still a known issue, so the toggle does not guarantee a wider picture in every game.");
+        faq(box, "Cheats", "Each game has a Cheats menu (Atmosphere-style codes) in Game settings. The host does not apply cheats in-game yet, so codes are only stored for now.");
+        faq(box, "What was fixed in 1.0.3", "\u2022 Phones with system Vulkan 1.1 are no longer blocked before the selected Turnip or other custom driver is checked.\n\u2022 The in-app changelog and FAQ were corrected: 1.0.1 no longer duplicates 1.0.2, and the known issues now name the affected game.\n\u2022 No game, pack, save or settings changes.");
+        faq(box, "Known issues", "\u2022 MotoGP 20: the Career rider suit still shows black; faces can look pale before a race; performance can drop hard in pit scenes or after a crash; wider fullscreen is not available yet.\n\u2022 MotoGP 24: custom Career suits can show noise or appear black or grey, and some mod liveries are grey.\n\u2022 Grand Bazaar: use Turnip if the system driver flickers or stays black; DLC is not included yet.\n\u2022 Cheats are stored but not applied in-game yet.");
         faq(box, "Where is my save?", "Settings, then Device, then Folders shows the save folder. The menu on a game card can back up and restore saves.");
-        faq(box, "Something went wrong, what should I do?", "Open Settings, then Help, then Share log to send the newest log, or use Share log in a game card menu for that game log.");
+        faq(box, "Something went wrong, what should I do?", "Open Settings, then Help, then Share log to send the newest log, or use Share log in a game card menu for that game log. Include the phone model, game, and selected GPU driver.");
         Ui.sheet(this, "FAQ", box).setPositiveButton("Done", null).show();
     }
-
     private void faq(LinearLayout box, String q, String a) {
         TextView t = Ui.cardText(this, q, 16, 700);
         LinearLayout.LayoutParams lp = Ui.fill();
@@ -2347,7 +2350,7 @@ protected void onCreate(Bundle saved) {
     }
 
     private void start(Game g) {
-        if (!DeviceInfo.gate(this)) return;   // di bawah minimum Vulkan: dialog jelas, game tidak dijalankan
+        // Jangan gerbang dari FEATURE_VULKAN_HARDWARE_VERSION sistem: HP Vulkan 1.1 bisa jalan lewat custom driver Turnip 1.3+. GameActivity.readinessHold() memeriksa driver yang benar-benar dipilih, termasuk DM_VK_DRIVER dari env.
         Game.touch(this, g);   // the entry played last is the one kept if the list ever holds this game twice
         startActivity(new Intent(this, GameActivity.class).putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", g.packDir));
     }
